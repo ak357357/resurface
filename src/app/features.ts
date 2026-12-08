@@ -14,9 +14,8 @@ import { lazy } from "./lazy";
 export function featureDependencies(f: FeatureDef): string[] {
   switch (f.type) {
     case "extrude":
-      return [f.sketchId, f.cutFrom, f.joinTo].filter((id): id is string => !!id);
     case "revolve":
-      return f.cutFrom ? [f.sketchId, f.cutFrom] : [f.sketchId];
+      return [f.sketchId, f.cutFrom, f.joinTo].filter((id): id is string => !!id);
     case "sweep":
       return [f.pathId, f.sketchId, f.cutFrom].filter((id): id is string => !!id);
     case "pattern":
@@ -179,6 +178,7 @@ export class FeatureEvaluator {
             id = await k.revolve({ frame: sk.frame, wire: openWires[0], axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: false });
           } else throw new Error("Sketch has no geometry to revolve");
           id = await applyCut(this.app, k, f.cutFrom, id);
+          id = await applyJoin(this.app, k, f.joinTo, id);
           break;
         }
         case "sweep":

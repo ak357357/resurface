@@ -41,9 +41,11 @@ export async function autoTreeCommand(app: App): Promise<void> {
       };
 
       let axisRef = "Z";
+      const refLine = (text: string, origin: Vec3, direction: Vec3, length: number) =>
+        `ref:${app.doc.add<RefLineEntity>({ id: newId("l"), kind: "refline", name: label(text), visible: true, def: { kind: "line", origin, direction }, tMin: -length, tMax: length, step }).id}`;
       if (plan.axis) {
         const { origin, dir, length } = plan.axis;
-        axisRef = app.doc.add<RefLineEntity>({ id: newId("l"), kind: "refline", name: label("Center axis"), visible: true, def: { kind: "line", origin, direction: dir }, tMin: -length, tMax: length, step }).id;
+        axisRef = refLine("Center axis", origin, dir, length);
       }
       for (const s of plan.steps) {
         plane(s);
@@ -53,9 +55,18 @@ export async function autoTreeCommand(app: App): Promise<void> {
             ? { type: "extrude", sketchId, distance: s.feature.distance, distance2: 0, solid: true, draftDeg: s.feature.draftDeg }
             : { type: "revolve", sketchId, axisOrigin: s.feature.axisOrigin, axisDir: s.feature.axisDir, angleDeg: 360, solid: true };
         if (s.pattern) {
+          const { count, axisOrigin, axisDir, spacing } = s.pattern;
           const tool = body("Tool", feature);
-          const copies = body(`Circular pattern x${s.pattern.count}`, { type: "pattern", kind: "circular", baseId: tool, count: s.pattern.count, value: 360, axisOrigin: s.pattern.axisOrigin, axisDir: s.pattern.axisDir, axisRef }, [tool]);
+          const copies =
+            spacing === undefined
+              ? body(`Circular pattern x${count}`, { type: "pattern", kind: "circular", baseId: tool, count, value: 360, axisOrigin, axisDir, axisRef }, [tool])
+              : body(`Linear pattern x${count}`, { type: "pattern", kind: "linear", baseId: tool, count, value: spacing, axisOrigin, axisDir, axisRef: refLine("Pattern direction", s.frame.origin, axisDir, span / 2) }, [tool]);
           bodyId = body(s.name, { type: "boolean", op: s.op === "cut" ? "cut" : "union", targetId: bodyId, toolId: copies }, [bodyId, copies]);
+        } else if (s.mirror) {
+          const tool = body("Tool", feature);
+          const half = body(s.name, { type: "boolean", op: "cut", targetId: bodyId, toolId: tool }, [bodyId]);
+          const copy = body("Mirror", { type: "mirror", baseId: tool, planeOrigin: s.mirror.origin, planeNormal: s.mirror.normal }, [tool]);
+          bodyId = body("Mirrored cut", { type: "boolean", op: "cut", targetId: half, toolId: copy }, [half, copy]);
         } else if (s.op === "cut") bodyId = body(s.name, { ...feature, cutFrom: bodyId } as FeatureDef, [bodyId]);
         // an extruded boss merges into the body as one feature, as in other CAD programs
         else if (!bodyId) bodyId = body(s.name, feature);

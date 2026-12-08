@@ -122,6 +122,10 @@ export async function executeCommand(app: App, id: string): Promise<void> {
         return (await import("./reverseCommands")).detectHolesCommand(app);
       case "autoHelix":
         return (await import("./reverseCommands")).autoHelixCommand(app);
+      case "extrudeWizard":
+      case "revolveWizard":
+      case "filletWizard":
+        return (await import("./wizardTools")).startWizard(app, id);
       case "autoTree":
         return (await import("./autoTree")).autoTreeCommand(app);
       case "turnedProfile":

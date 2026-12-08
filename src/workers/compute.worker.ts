@@ -3,7 +3,8 @@
  * Compute worker: runs named heavy jobs off the UI thread. Results are moved into shared
  * memory (when available) or transferred, so large meshes are never copied twice.
  */
-import type { MeshData, ProgressFn } from "../core/types";
+import type { WizardOptions } from "../convert/wizard";
+import type { MeshData, ProgressFn, Vec3 } from "../core/types";
 import { toShared, sharedMemoryAvailable } from "../app/shared";
 
 type Job = (args: any, progress: ProgressFn) => unknown | Promise<unknown>;
@@ -107,6 +108,13 @@ const jobs: Record<string, Job> = {
   async curvature({ mesh, kind }: { mesh: MeshData; kind: "mean" | "signedMean" | "rms" | "max" }) {
     const { vertexCurvature, smoothVertexScalar } = await import("../mesh/curvature");
     return smoothVertexScalar(mesh, vertexCurvature(mesh, { kind }), 1);
+  },
+  /** Feature wizards: one feature (or a fillet radius) from the selected triangles. */
+  async wizard({ mesh, mask, kind, opts, axis }: { mesh: MeshData; mask: Uint8Array; kind: "extrude" | "revolve" | "fillet"; opts: WizardOptions; axis?: { origin: Vec3; dir: Vec3 } }) {
+    const w = await import("../convert/wizard");
+    const region = w.regionOf(mesh, mask);
+    if (kind === "fillet") return { ...w.fitFilletRegion(region), points: w.centresOf(region) };
+    return kind === "extrude" ? w.extrudeFromFace(mesh, region, opts) : w.revolveFromRegion(mesh, region, opts, axis);
   },
   /**
    * One-click autosurface (optionally restricted to a triangle mask): decimate to a coarse

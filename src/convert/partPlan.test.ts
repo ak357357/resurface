@@ -25,7 +25,12 @@ describe("planPart", () => {
         s.feature.type === "extrude"
           ? k.extrude({ frame: s.frame, profile, distance: s.feature.distance, draftDeg: s.feature.draftDeg })
           : k.revolve({ frame: s.frame, profile, axisOrigin: s.feature.axisOrigin, axisDir: s.feature.axisDir, angleDeg: 360 });
-      if (s.pattern) tool = k.circularPattern(tool, s.pattern.axisOrigin, s.pattern.axisDir, s.pattern.count, 360, { fuse: true });
+      if (s.pattern)
+        tool =
+          s.pattern.spacing === undefined
+            ? k.circularPattern(tool, s.pattern.axisOrigin, s.pattern.axisDir, s.pattern.count, 360, { fuse: true })
+            : k.linearPattern(tool, s.pattern.axisDir, s.pattern.count, s.pattern.spacing, { fuse: true });
+      if (s.mirror) body = k.boolean("cut", body!, k.mirror(tool, s.mirror), { simplify: true });
       body = body === undefined ? tool : k.boolean(s.op === "add" ? "union" : "cut", body, tool, { simplify: true });
     }
     lastFaces = k.info(body!).faces;
@@ -48,6 +53,19 @@ describe("planPart", () => {
 
   it("treats a bracket as an extrusion", () => {
     check(k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]])] }, distance: 25 }), "extrude");
+  }, 60000);
+
+  it("patterns a row of holes", () => {
+    const holes = [0, 1, 2, 3].map((i) => circle(15 + 20 * i, 20, 4));
+    const plan = check(k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [90, 0], [90, 40], [0, 40]]), ...holes] }, distance: 10 }), "extrude");
+    const row = plan.steps.find((s) => s.pattern);
+    expect(row?.pattern).toMatchObject({ count: 4, spacing: 20 });
+  }, 60000);
+
+  it("mirrors pairs of holes about the middle of the part", () => {
+    const holes = [[20, 40], [80, 40], [30, 12], [70, 12]].map(([x, y]) => circle(x, y, 4));
+    const plan = check(k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [100, 0], [100, 55], [0, 55]]), ...holes] }, distance: 10 }), "extrude");
+    expect(plan.steps.filter((s) => s.mirror)).toHaveLength(1);
   }, 60000);
 
   it("builds a crankshaft level by level along its axis", () => {

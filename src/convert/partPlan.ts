@@ -22,6 +22,8 @@ export interface Pattern {
   count: number;
   axisOrigin: Vec3;
   axisDir: Vec3;
+  /** a linear pattern along axisDir with this pitch; without it, a circular one about the axis */
+  spacing?: number;
 }
 
 export interface TreeStep {
@@ -31,6 +33,8 @@ export interface TreeStep {
   sketch: Sketch;
   feature: { type: "extrude"; distance: number; draftDeg?: number } | { type: "revolve"; axisOrigin: Vec3; axisDir: Vec3 };
   pattern?: Pattern;
+  /** the tool is mirrored about this plane and both halves are used */
+  mirror?: { origin: Vec3; normal: Vec3 };
 }
 
 export interface PartPlan {
@@ -452,16 +456,49 @@ function overshootFor(mesh: MeshData, plan: FeaturePlan): Overshoot {
 /** A few points well inside a round hole. */
 const probes = (h: PlanHole): Vec2[] => [h.center, ...[0, 1, 2, 3].map((i): Vec2 => [h.center[0] + 0.6 * h.radius * Math.cos((i * Math.PI) / 2), h.center[1] + 0.6 * h.radius * Math.sin((i * Math.PI) / 2)])];
 
-/** Cuts for round holes: equally spaced equal holes become one hole and a circular pattern. */
+/** Longest row of three or more points with one pitch. */
+function equalRow(points: Vec2[]): number[] {
+  let best: number[] = [];
+  points.forEach((a, i) => {
+    points.forEach((b, j) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      if (i === j || Math.hypot(dx, dy) < 1) return;
+      const row = [i, j];
+      for (let n = 2; ; n++) {
+        const next = points.findIndex((p, k) => !row.includes(k) && Math.hypot(p[0] - a[0] - n * dx, p[1] - a[1] - n * dy) < 0.4);
+        if (next < 0) break;
+        row.push(next);
+      }
+      if (row.length >= 3 && row.length > best.length) best = row;
+    });
+  });
+  return best;
+}
+
+/** Middle of the outline of a plan, in sketch coordinates. */
+function planMiddle(plan: FeaturePlan): Vec2 {
+  const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (const l of plan.levels)
+    for (const loop of l.loops)
+      for (const p of loop.points)
+        for (const k of [0, 1]) {
+          lo[k] = Math.min(lo[k], p[k]);
+          hi[k] = Math.max(hi[k], p[k]);
+        }
+  return [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+}
+
+/** Cuts for round holes: repeated equal holes become one hole and a pattern, or a mirrored half. */
 function holeSteps(plan: FeaturePlan, holes: PlanHole[], over: Overshoot, axisAt: (h: number) => Pattern["axisOrigin"], center: Vec2 | null): TreeStep[] {
   const steps: TreeStep[] = [];
-  holes = holes.filter((h) => h.radius > 0.75); // smaller loops in a section are scan noise
+  // smaller loops in a section are scan noise; drill sizes are read to 0.1 mm
+  holes = holes.filter((h) => h.radius > 0.75).map((h) => ({ ...h, radius: Math.round(h.radius * 20) / 20 }));
   const left = new Set(holes);
-  const cut = (name: string, list: PlanHole[], pattern?: Pattern) => {
+  const cut = (name: string, list: PlanHole[], pattern?: Pattern, mirror?: TreeStep["mirror"], also: PlanHole[] = []) => {
     // a through hole must run past the faces, or a thin skin or a failed cut is left behind
-    const from = list[0].from - Math.min(...list.map((h) => over(probes(h), h.from - 0.4)));
-    const to = list[0].to + Math.min(...list.map((h) => over(probes(h), h.to + 0.4)));
-    steps.push({ op: "cut", name, frame: frameAt(plan, from), sketch: holeSketch(list), feature: { type: "extrude", distance: to - from }, pattern: pattern && { ...pattern, axisOrigin: axisAt(from) } });
+    const from = list[0].from - Math.min(...[...list, ...also].map((h) => over(probes(h), h.from - 0.4)));
+    const to = list[0].to + Math.min(...[...list, ...also].map((h) => over(probes(h), h.to + 0.4)));
+    steps.push({ op: "cut", name, frame: frameAt(plan, from), sketch: holeSketch(list), feature: { type: "extrude", distance: to - from }, pattern: pattern && { ...pattern, axisOrigin: axisAt(from) }, mirror });
   };
   if (center) {
     const radial = (h: PlanHole) => Math.hypot(h.center[0] - center[0], h.center[1] - center[1]);
@@ -478,6 +515,41 @@ function holeSteps(plan: FeaturePlan, holes: PlanHole[], over: Overshoot, axisAt
       if (!count) continue;
       set.forEach((o) => left.delete(o));
       cut(`Cut hole D${(2 * h.radius).toFixed(2)}, pattern x${count}`, [h], { count, axisOrigin: axisAt(h.from), axisDir: plan.frame.zAxis });
+    }
+  }
+  // rows of equal holes
+  const alike = (a: PlanHole, b: PlanHole) => Math.abs(a.radius - b.radius) < 0.2 && Math.abs(a.from - b.from) < 0.1 && Math.abs(a.to - b.to) < 0.1;
+  for (const h of holes) {
+    for (;;) {
+      if (!left.has(h)) break;
+      const set = [...left].filter((o) => alike(o, h));
+      const row = equalRow(set.map((o) => o.center)).map((i) => set[i]);
+      if (!row.length) break;
+      row.forEach((o) => left.delete(o));
+      const [a, b] = row;
+      const along: Vec2 = [b.center[0] - a.center[0], b.center[1] - a.center[1]];
+      const spacing = Math.hypot(...along);
+      const axisDir = add(scale(plan.frame.xAxis, along[0] / spacing), scale(plan.frame.yAxis, along[1] / spacing));
+      cut(`Cut hole D${(2 * a.radius).toFixed(1)}, linear x${row.length}`, [a], { count: row.length, axisOrigin: [0, 0, 0], axisDir, spacing: Math.round(spacing * 20) / 20 }, undefined, row);
+    }
+  }
+  // two or more pairs mirrored about a middle plane of the part
+  const middle = planMiddle(plan);
+  for (const k of [0, 1]) {
+    for (const group of holeGroups({ ...plan, holes: [...left] })) {
+      const half: PlanHole[] = [], other: PlanHole[] = [];
+      for (const h of group) {
+        if (h.center[k] - middle[k] < h.radius) continue;
+        const twin = group.find((o) => alike(o, h) && Math.hypot(o.center[k] - (2 * middle[k] - h.center[k]), o.center[1 - k] - h.center[1 - k]) < 0.5);
+        if (twin) {
+          half.push(h);
+          other.push(twin);
+        }
+      }
+      if (half.length < 2) continue;
+      [...half, ...other].forEach((h) => left.delete(h));
+      const normal = k ? plan.frame.yAxis : plan.frame.xAxis;
+      cut(`Cut ${2 * half.length} holes, mirrored`, half, undefined, { origin: scale(normal, middle[k]), normal }, other);
     }
   }
   for (const group of holeGroups({ ...plan, holes: [...left] })) {

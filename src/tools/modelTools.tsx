@@ -23,7 +23,7 @@ import { getEntity, getPoint } from "../sketch/model";
 // Preview helper
 // ---------------------------------------------------------------------------
 
-class KernelPreview {
+export class KernelPreview {
   private overlay: Overlay;
   private shape: number | null = null;
   private token = 0;
@@ -88,6 +88,14 @@ class KernelPreview {
         k += 6;
       }
     if (pairs.length) this.overlay.add(fatSegments(pairs, this.edgeMat));
+  }
+
+  /** drop the shown shape and any build still on its way */
+  clear() {
+    this.token++;
+    window.clearTimeout(this.timer);
+    this.releaseShape();
+    this.overlay.clear();
   }
 
   private releaseShape() {
@@ -175,7 +183,7 @@ abstract class FeatureTool<S extends object> extends Tool<S> {
       f.type === "boolean" ? [f.targetId, f.toolId]
       : f.type === "fillet" || f.type === "chamfer" || f.type === "pattern" || f.type === "split" || f.type === "thicken" ? [f.baseId]
       : (f.type === "extrude" || f.type === "revolve" || f.type === "sweep") && f.cutFrom ? [f.cutFrom]
-      : f.type === "extrude" && f.joinTo ? [f.joinTo]
+      : (f.type === "extrude" || f.type === "revolve") && f.joinTo ? [f.joinTo]
       : undefined;
     if (this.editId) {
       this.app.doc.transact(`Edit ${this.baseName()}`, () => {
@@ -233,7 +241,7 @@ async function buildFeature(app: App, k: import("../cad/KernelClient").KernelCli
     case "revolve": {
       const s = sk(f.sketchId);
       const ex = extractProfiles(s.sketch);
-      if (ex.profile.loops.length) return applyCut(app, k, f.cutFrom, await k.revolve({ frame: s.frame, profile: ex.profile, axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: f.solid }));
+      if (ex.profile.loops.length) return applyJoin(app, k, f.joinTo, await applyCut(app, k, f.cutFrom, await k.revolve({ frame: s.frame, profile: ex.profile, axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: f.solid })));
       if (f.cutFrom) throw new Error("A cut needs a closed profile");
       if (ex.openWires.length) return k.revolve({ frame: s.frame, wire: ex.openWires[0], axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: false });
       throw new Error("The sketch has no geometry to revolve");
@@ -377,6 +385,8 @@ interface RevolveState {
   angleDeg: number;
   solid: boolean;
   cutFrom: string;
+  /** kept while editing a boss that is merged into a body */
+  joinTo: string;
   error: string | null;
 }
 
@@ -428,7 +438,7 @@ class RevolveTool extends FeatureTool<RevolveState> {
 
   constructor(app: App, edit?: BodyEntity, cut = false) {
     const f = edit?.feature.type === "revolve" ? edit.feature : null;
-    super(app, { sketchId: f?.sketchId ?? defaultSketch(app), axis: f?.axisRef ?? "sketchY", angleDeg: f?.angleDeg ?? 360, solid: f?.solid ?? true, cutFrom: f?.cutFrom ?? (cut ? defaultBody(app) : ""), error: null });
+    super(app, { sketchId: f?.sketchId ?? defaultSketch(app), axis: f?.axisRef ?? "sketchY", angleDeg: f?.angleDeg ?? 360, solid: f?.solid ?? true, cutFrom: f?.cutFrom ?? (cut ? defaultBody(app) : ""), joinTo: f?.joinTo ?? "", error: null });
     if (edit) this.editId = edit.id;
     if (!this.s.sketchId) throw new Error("Create a sketch first");
   }
@@ -440,7 +450,7 @@ class RevolveTool extends FeatureTool<RevolveState> {
   feature(): FeatureDef | null {
     const ax = resolveAxis(this.app, this.s.sketchId, this.s.axis);
     if (!ax) return null;
-    return { type: "revolve", sketchId: this.s.sketchId, axisOrigin: ax.origin, axisDir: ax.dir, axisRef: this.s.axis, angleDeg: this.s.angleDeg, solid: this.s.cutFrom ? true : this.s.solid, cutFrom: this.s.cutFrom || undefined };
+    return { type: "revolve", sketchId: this.s.sketchId, axisOrigin: ax.origin, axisDir: ax.dir, axisRef: this.s.axis, angleDeg: this.s.angleDeg, solid: this.s.cutFrom ? true : this.s.solid, cutFrom: this.s.cutFrom || undefined, joinTo: (!this.s.cutFrom && this.s.joinTo) || undefined };
   }
 
   protected refresh() {

@@ -82,6 +82,9 @@ export const COMMANDS: CommandDef[] = [
   // Model
   { id: "autoConvert", label: "Auto Convert", icon: ScanBox, tab: "model", group: "Convert", tooltip: "One-click STL → CAD: rebuild the mesh as a solid of planes, cylinders, cones, spheres and tori (exports to STEP)", requires: ["mesh"] },
   { id: "autoTree", label: "Auto Tree", icon: ListTree, tab: "model", group: "Convert", tooltip: "Rebuild a machined part step by step: revolve or extrude, cuts and circular patterns", requires: ["mesh"] },
+  { id: "extrudeWizard", label: "Extrude Wizard", icon: ArrowUpFromLine, tab: "model", group: "Wizards", tooltip: "Select a flat face on the scan: get its boss or pocket as one feature", requires: ["mesh"] },
+  { id: "revolveWizard", label: "Revolve Wizard", icon: Rotate3d, tab: "model", group: "Wizards", tooltip: "Select a round surface on the scan: get a revolved boss or bore", requires: ["mesh"] },
+  { id: "filletWizard", label: "Fillet Wizard", icon: Squircle, tab: "model", group: "Wizards", tooltip: "Select a rounded edge on the scan: measure its radius and apply it", requires: ["mesh"] },
   { id: "extrude", label: "Extrude", icon: ArrowUpFromLine, tab: "model", group: "Features", tooltip: "Extrude a sketch into a solid or surface", requires: ["sketch"] },
   { id: "revolve", label: "Revolve", icon: Rotate3d, tab: "model", group: "Features", tooltip: "Revolve a sketch around an axis", requires: ["sketch"] },
   { id: "sweep", label: "Sweep", icon: Spline, tab: "model", group: "Features", tooltip: "Sweep a section along a helix or 3D curve" },

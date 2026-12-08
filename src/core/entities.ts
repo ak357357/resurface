@@ -143,6 +143,8 @@ export type FeatureDef =
       solid: boolean;
       /** body this feature is subtracted from (cut revolve) */
       cutFrom?: string;
+      /** body this boss is merged into, as one feature */
+      joinTo?: string;
     }
   | {
       type: "sweep";

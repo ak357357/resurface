@@ -41,7 +41,7 @@ export interface FeaturePlan {
   stacked?: boolean;
 }
 
-const inside = (p: Vec2, poly: Vec2[]) => {
+export const inside = (p: Vec2, poly: Vec2[]) => {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i], b = poly[j];
@@ -139,7 +139,7 @@ function flatHeights(f: Faces, d: Vec3, min: number, max: number, gap: number): 
 }
 
 /** The circle through a loop, or null when the loop is not round. */
-function roundLoop(loop: Chain, spacing: number): { center: Vec2; radius: number } | null {
+export function roundLoop(loop: Chain, spacing: number): { center: Vec2; radius: number } | null {
   if (loop.points.length < 8) return null;
   const pts = densify(loop, spacing);
   const fit = fitCircle2D(pts);

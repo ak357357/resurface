@@ -134,6 +134,22 @@ Built-in samples (*File → Samples*):
 > These tools are on the `solidworks-features` branch. The Windows installer linked above does
 > not include them: run from source (see [Development](#development)).
 
+### Feature wizards
+
+*Model → Wizards* builds one feature at a time from triangles you select, so you control the tree.
+
+| Wizard | Select | You get |
+| --- | --- | --- |
+| Extrude | one flat face (top of a boss, floor of a pocket) | boss or cut extrude with outline, height and draft |
+| Revolve | the round surface of a journal, boss or bore | boss or cut revolve about the fitted axis |
+| Fillet | only the rounded surface | measured radius, applied to the matching sharp edge |
+
+Choose the body to merge with or cut from, and how far to round sizes (off, 0.1, 0.5 or 1 mm).
+On the built-in bracket sample the four steps base, boss, bore and fillet came out at the design
+sizes (12, 16, D30, D15, R2.5). On the crankshaft scan the Revolve wizard read the main journals as
+D79.4 to D79.5 and the crank pins as D63.5. Rounded or cast faces can give a short height: check the
+preview and edit the feature afterwards. The first click on a large scan takes 10 to 20 s.
+
 ### Auto Tree
 
 *Model → Auto Tree* turns a scan of a machined part into an editable, numbered feature tree.
@@ -154,7 +170,7 @@ of sampled scan points lay within 0.2 mm of the solid; the largest gap was about
 
 Limits:
 
-- Only circular patterns about the center axis are found, not linear patterns.
+- Patterns are found for round holes (circular, linear, mirrored) and gear teeth only.
 - Parts without clear flat faces, and organic shapes, are not supported.
 - Some fillets near gear teeth are replaced by straight chords.
 - Curved faces on extruded parts show as small steps. On a motorcycle triple clamp scan (Artec 3D
