@@ -106,6 +106,7 @@ export async function executeCommand(app: App, id: string): Promise<void> {
         const m = await import("./meshTools");
         return m.startMeshTool(app, id);
       }
+      case "autoRepair":
       case "deleteSel":
       case "flip":
       case "defeature":

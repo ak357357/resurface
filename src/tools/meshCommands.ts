@@ -4,6 +4,7 @@ import type { MeshData } from "../core/types";
 import { compute } from "../app/compute";
 import { markPrepared } from "../app/MeshRuntime";
 import { deleteTriangles, flipNormals } from "../mesh/repair";
+import type { AutoRepairResult } from "../mesh/autoRepair";
 import { growSelection, invertSelection, selectConnected, shrinkSelection } from "../mesh/select";
 
 function requireMesh(app: App) {
@@ -33,6 +34,16 @@ export async function runMeshCommand(app: App, id: string): Promise<void> {
   switch (id) {
     case "deleteSel":
       return deleteSelectedTriangles(app);
+    case "autoRepair": {
+      await app.busy("Repairing mesh", async () => {
+        const r = await compute.run<AutoRepairResult>("autoRepair", { mesh: rt.mesh });
+        markPrepared(r.mesh);
+        app.replaceMesh(e.id, r.mesh, "Auto repair", true);
+        if (r.holesLeft) app.toast("info", `Filled ${r.holesFilled} of ${r.holesFound} holes. ${r.holesLeft} open boundaries remain.`);
+        else app.toast("success", `Repair done: ${r.holesFilled} holes filled, no open edges left`);
+      });
+      return;
+    }
     case "flip":
       await app.busy("Flipping normals", () => app.replaceMesh(e.id, flipNormals(rt.mesh), "Flip normals"));
       return;

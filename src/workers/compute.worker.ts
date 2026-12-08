@@ -192,6 +192,12 @@ const jobs: Record<string, Job> = {
     const { defeature } = await import("../mesh/defeature");
     return defeature(mesh, mask).mesh;
   },
+  async autoRepair({ mesh }: { mesh: MeshData }) {
+    const { autoRepair } = await import("../mesh/autoRepair");
+    const { prepareMeshData } = await import("../app/prepare");
+    const r = autoRepair(mesh);
+    return { ...r, mesh: prepareMeshData({ ...r.mesh, normals: undefined }) };
+  },
 };
 
 /** Move typed arrays inside a result to shared memory, or collect transferables. */
