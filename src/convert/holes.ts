@@ -6,7 +6,7 @@ import { buildTriangleNeighbors } from "../mesh/topology";
 import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
 import { forAnalysis } from "./analysisMesh";
 import { planFeatures } from "./featurePlan";
-import { segmentMesh, type Segmentation } from "./segment";
+import { segmentMesh } from "./segment";
 
 export interface Hole {
   def: CylinderDef;
@@ -108,14 +108,14 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
       center: add(g.def.origin, scale(axis, (hMin + hMax) / 2)),
     });
   }
-  return merge(sectionHoles(input, seg), holes).sort((a, c) => c.diameter - a.diameter);
+  return merge(sectionHoles(input), holes).sort((a, c) => c.diameter - a.diameter);
 }
 
 /** Round loops in cross-sections: finds the short or noisy bores that surface fitting misses. */
-function sectionHoles(input: MeshData, seg: Segmentation): Hole[] {
+function sectionHoles(input: MeshData): Hole[] {
   let plan;
   try {
-    plan = planFeatures(input, seg);
+    plan = planFeatures(input);
   } catch {
     return []; // not a prismatic part
   }

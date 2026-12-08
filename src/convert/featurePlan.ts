@@ -6,11 +6,8 @@ import type { Frame, MeshData, Vec2, Vec3 } from "../core/types";
 import { add, cross, dot, normalize, scale, sub } from "../core/vec";
 import { fitCircle2D } from "../fit/fit2d";
 import { sectionMesh } from "../mesh/section";
-import { buildTriangleNeighbors } from "../mesh/topology";
 import { densify, type Chain } from "../sketch/halfProfile";
-import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
-import { forAnalysis } from "./analysisMesh";
-import { segmentMesh, type Segmentation } from "./segment";
+import { cleanMesh, defaultTolerance } from "./index";
 
 export interface PlanLevel {
   /** heights along the plan normal */
@@ -22,6 +19,9 @@ export interface PlanLevel {
   circles: { center: Vec2; radius: number; bore?: boolean }[];
   /** round bosses whose size changes with height (draft), with the pockets inside them */
   tapers: { center: Vec2; r0: number; r1: number; inner: Chain[] }[];
+  /** every loop of the mid-level section and how many loops surround it */
+  loops: Chain[];
+  depths: number[];
 }
 
 export interface PlanHole {
@@ -48,24 +48,92 @@ const inside = (p: Vec2, poly: Vec2[]) => {
   return hit;
 };
 
-/** `done` reuses a segmentation of forAnalysis(input) that the caller already has. */
-/** Move each inner level height to the area-weighted mean of the flat triangles around it. */
-function refineHeights(mesh: MeshData, n: Vec3, heights: number[], window: number): number[] {
-  const P = mesh.positions, I = mesh.indices;
-  const sum = heights.map(() => 0), area = heights.map(() => 0);
-  for (let t = 0; t < I.length; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k): Vec3 => [P[3 * I[t + k]], P[3 * I[t + k] + 1], P[3 * I[t + k] + 2]]);
-    const normal = cross(sub(b, a), sub(c, a));
-    const len = Math.hypot(...normal);
-    if (!(Math.abs(dot(normal, n)) > 0.99 * len)) continue;
-    const h = (dot(a, n) + dot(b, n) + dot(c, n)) / 3;
-    for (let i = 1; i + 1 < heights.length; i++)
-      if (Math.abs(h - heights[i]) < window) {
-        sum[i] += h * len;
-        area[i] += len;
-      }
+export interface Faces {
+  /** unit normal, area and centroid of every triangle */
+  normals: Float32Array;
+  areas: Float32Array;
+  centers: Float32Array;
+  total: number;
+}
+
+export function faces(mesh: MeshData): Faces {
+  const P = mesh.positions, I = mesh.indices, n = I.length / 3;
+  const normals = new Float32Array(3 * n), areas = new Float32Array(n), centers = new Float32Array(3 * n);
+  let total = 0;
+  for (let t = 0; t < n; t++) {
+    const a = 3 * I[3 * t], b = 3 * I[3 * t + 1], c = 3 * I[3 * t + 2];
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    const l = Math.hypot(x, y, z) || 1;
+    normals.set([x / l, y / l, z / l], 3 * t);
+    for (let k = 0; k < 3; k++) centers[3 * t + k] = (P[a + k] + P[b + k] + P[c + k]) / 3;
+    areas[t] = l / 2;
+    total += l / 2;
   }
-  return heights.map((h, i) => (area[i] ? sum[i] / area[i] : h));
+  return { normals, areas, centers, total };
+}
+
+const along = (v: Float32Array, t: number, d: Vec3) => v[3 * t] * d[0] + v[3 * t + 1] * d[1] + v[3 * t + 2] * d[2];
+
+/** Directions that many triangles face: candidates for the extrude or revolve axis. */
+function faceDirections(f: Faces): Vec3[] {
+  const bins = new Map<string, { sum: Vec3; area: number }>();
+  for (let t = 0; t < f.areas.length; t++) {
+    let n: Vec3 = [f.normals[3 * t], f.normals[3 * t + 1], f.normals[3 * t + 2]];
+    const major = Math.abs(n[0]) > Math.abs(n[1]) ? (Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2) : Math.abs(n[1]) > Math.abs(n[2]) ? 1 : 2;
+    if (n[major] < 0) n = scale(n, -1);
+    const key = n.map((v) => Math.round(v * 20)).join();
+    const bin = bins.get(key) ?? bins.set(key, { sum: [0, 0, 0], area: 0 }).get(key)!;
+    bin.sum = add(bin.sum, scale(n, f.areas[t]));
+    bin.area += f.areas[t];
+  }
+  const out: Vec3[] = [];
+  for (const b of [...bins.values()].sort((a, c) => c.area - a.area)) {
+    const d = normalize(b.sum);
+    if (out.every((o) => Math.abs(dot(o, d)) < 0.99)) out.push(d);
+    if (out.length === 6) break;
+  }
+  return out;
+}
+
+/** Share of the surface that is square to `d` or runs along it (what an extrusion makes). */
+function extrudeScore(f: Faces, d: Vec3): number {
+  let sum = 0;
+  for (let t = 0; t < f.areas.length; t++) {
+    const c = Math.abs(along(f.normals, t, d));
+    if (c > 0.99 || c < 0.1) sum += f.areas[t];
+  }
+  return sum / f.total;
+}
+
+/** Heights of the flat faces square to `d`, between the two ends of the part. */
+function flatHeights(f: Faces, d: Vec3, min: number, max: number, gap: number): number[] {
+  const bin = gap / 8, bins = new Map<number, [number, number]>();
+  for (let t = 0; t < f.areas.length; t++) {
+    if (Math.abs(along(f.normals, t, d)) < 0.99) continue;
+    const h = along(f.centers, t, d), key = Math.round(h / bin);
+    const b = bins.get(key) ?? bins.set(key, [0, 0]).get(key)!;
+    b[0] += f.areas[t];
+    b[1] += f.areas[t] * h;
+  }
+  const taken = new Set<number>(), found: number[] = [];
+  for (const [key] of [...bins].sort((a, c) => c[1][0] - a[1][0])) {
+    if (taken.has(key)) continue;
+    let area = 0, sum = 0;
+    for (let k = key - 8; k <= key + 8; k++) {
+      const b = bins.get(k);
+      if (!b || taken.has(k)) continue;
+      taken.add(k);
+      area += b[0];
+      sum += b[1];
+    }
+    if (area > f.total * 0.002) found.push(sum / area);
+  }
+  const out = [min];
+  for (const h of found.sort((a, c) => a - c)) if (h - out[out.length - 1] > gap && max - h > gap) out.push(h);
+  out.push(max);
+  return out;
 }
 
 /** The circle through a loop, or null when the loop is not round. */
@@ -78,55 +146,33 @@ function roundLoop(loop: Chain, spacing: number): { center: Vec2; radius: number
   return round ? { center: fit.center, radius: fit.radius } : null;
 }
 
-export function planFeatures(input: MeshData, done?: Segmentation): FeaturePlan {
+export function planFeatures(input: MeshData): FeaturePlan {
   const tolerance = defaultTolerance(input);
-  // sections and volume use the full mesh; only the surface segmentation uses the reduced one
   const { mesh } = cleanMesh(input, tolerance * 0.1);
   const P = mesh.positions, I = mesh.indices;
   const verts: Vec3[] = Array.from({ length: P.length / 3 }, (_, i) => [P[3 * i], P[3 * i + 1], P[3 * i + 2]]);
   const lo = [0, 1, 2].map((c) => verts.reduce((m, v) => Math.min(m, v[c]), Infinity));
   const hi = [0, 1, 2].map((c) => verts.reduce((m, v) => Math.max(m, v[c]), -Infinity));
   const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-  const segment = () => {
-    const reduced = cleanMesh(forAnalysis(input), tolerance * 0.1).mesh;
-    const neighbors = buildTriangleNeighbors(reduced);
-    return segmentMesh(reduced, { tolerance, angleTolDeg: noiseAngleDeg(reduced, neighbors), size, neighbors });
-  };
-  const seg = done ?? segment();
-  const planes = seg.regions.flatMap((r) => (r.surface.kind === "plane" ? [{ n: normalize(r.surface.normal), o: r.surface.origin, area: r.area }] : []));
-  if (!planes.length) throw new Error("No flat faces found: this does not look like a prismatic part");
+  const f = faces(mesh);
 
-  // candidate extrude directions: the face directions with the most flat area
-  const dirs: { n: Vec3; area: number }[] = [];
-  for (const p of planes) {
-    const same = dirs.find((d) => Math.abs(dot(d.n, p.n)) > 0.995);
-    if (same) same.area += p.area;
-    else dirs.push({ n: p.n, area: p.area });
-  }
-  dirs.sort((a, b) => b.area - a.area);
-
-  const options = dirs.slice(0, 3).map(({ n, area }) => {
+  const options = faceDirections(f).map((d) => {
     // point the direction along +X/+Y/+Z so sketches sit predictably
-    const major = [0, 1, 2].reduce((a, b) => (Math.abs(n[b]) > Math.abs(n[a]) ? b : a), 0);
-    const normal = n[major] < 0 ? scale(n, -1) : n;
+    const major = [0, 1, 2].reduce((a, b) => (Math.abs(d[b]) > Math.abs(d[a]) ? b : a), 0);
+    const normal = d[major] < 0 ? scale(d, -1) : d;
     let min = Infinity, max = -Infinity;
     for (const v of verts) {
       const h = dot(v, normal);
       min = Math.min(min, h);
       max = Math.max(max, h);
     }
-    const gap = Math.max(tolerance * 5, size * 0.004);
-    const heights = [min];
-    for (const h of planes.filter((p) => Math.abs(dot(p.n, normal)) > 0.995).map((p) => dot(p.o, normal)).sort((a, b) => a - b))
-      if (h - heights[heights.length - 1] > gap && max - h > gap) heights.push(h);
-    heights.push(max);
-    return { normal, heights, area };
+    return { normal, heights: flatHeights(f, normal, min, max, Math.max(tolerance * 5, size * 0.004)), score: extrudeScore(f, normal) };
   });
-  // fewest levels wins; ties go to the larger flat area
-  options.sort((a, b) => a.heights.length - b.heights.length || b.area - a.area);
-  const { normal } = options[0];
-  const heights = refineHeights(mesh, normal, options[0].heights, Math.max(0.3, size * 0.002));
-  if (heights.length > 12) throw new Error("Too many levels: this part is not simple enough for an automatic tree");
+  // the direction that explains most of the surface wins; ties go to the fewest levels
+  const best = Math.max(...options.map((o) => o.score));
+  const { normal, heights } = options.filter((o) => o.score > best - 0.02).sort((a, b) => a.heights.length - b.heights.length || b.score - a.score)[0];
+  if (best < 0.3) throw new Error("No clear flat faces: this does not look like a machined part");
+  if (heights.length > 16) throw new Error("Too many levels: this part is not simple enough for an automatic tree");
 
   const x = normalize(cross(Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1], normal));
   const frame: Frame = { origin: [0, 0, 0], xAxis: x, yAxis: cross(normal, x), zAxis: normal };
@@ -184,7 +230,7 @@ export function planFeatures(input: MeshData, done?: Segmentation): FeaturePlan 
         else holes.push({ ...fit, from, to });
       }
     });
-    if (chains.length || circles.length) levels.push({ from, to, chains, circles, tapers });
+    if (chains.length || circles.length) levels.push({ from, to, chains, circles, tapers, loops, depths });
   }
   if (!levels.length) throw new Error("Could not take sections of this part");
 

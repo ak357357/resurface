@@ -1277,7 +1277,7 @@ export function segmentsToSketch(det: AutoSegmentDetail, opts: Omit<AutoSketchOp
   return s;
 }
 
-function circleThrough(a: Vec2, b: Vec2, c: Vec2): Vec2 | null {
+export function circleThrough(a: Vec2, b: Vec2, c: Vec2): Vec2 | null {
   const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
   if (Math.abs(d) < 1e-14) return null;
   const a2 = a[0] ** 2 + a[1] ** 2, b2 = b[0] ** 2 + b[1] ** 2, c2 = c[0] ** 2 + c[1] ** 2;
