@@ -5,7 +5,8 @@ import { fitCircle2D } from "../fit/fit2d";
 import { buildTriangleNeighbors } from "../mesh/topology";
 import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
 import { forAnalysis } from "./analysisMesh";
-import { segmentMesh } from "./segment";
+import { planFeatures } from "./featurePlan";
+import { segmentMesh, type Segmentation } from "./segment";
 
 export interface Hole {
   def: CylinderDef;
@@ -107,7 +108,39 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
       center: add(g.def.origin, scale(axis, (hMin + hMax) / 2)),
     });
   }
-  return holes.sort((a, c) => c.diameter - a.diameter);
+  return merge(sectionHoles(input, seg), holes).sort((a, c) => c.diameter - a.diameter);
+}
+
+/** Round loops in cross-sections: finds the short or noisy bores that surface fitting misses. */
+function sectionHoles(input: MeshData, seg: Segmentation): Hole[] {
+  let plan;
+  try {
+    plan = planFeatures(input, seg);
+  } catch {
+    return []; // not a prismatic part
+  }
+  const { xAxis, yAxis, zAxis } = plan.frame;
+  return plan.holes.map((h) => {
+    const depth = h.to - h.from;
+    const center = add(add(scale(xAxis, h.center[0]), scale(yAxis, h.center[1])), scale(zAxis, (h.from + h.to) / 2));
+    return { def: { kind: "cylinder", origin: center, axis: zAxis, radius: h.radius, hMin: -depth / 2, hMax: depth / 2 }, diameter: 2 * h.radius, depth, center };
+  });
+}
+
+/** Add each hole unless one on the same axis, of the same size and depth range, is listed already. */
+function merge(first: Hole[], second: Hole[]): Hole[] {
+  const out: Hole[] = [];
+  for (const h of [...first, ...second]) {
+    const seen = out.some((o) => {
+      const off = sub(h.center, o.center);
+      const along = dot(off, o.def.axis);
+      const radial = Math.hypot(...sub(off, scale(o.def.axis, along)));
+      const tol = Math.max(0.3, o.diameter * 0.015);
+      return Math.abs(h.diameter - o.diameter) < 2 * tol && Math.abs(dot(h.def.axis, o.def.axis)) > 0.999 && radial < tol && Math.abs(along) < (h.depth + o.depth) / 2 + tol;
+    });
+    if (!seen) out.push(h);
+  }
+  return out;
 }
 
 /** Bolt circles: 3 or more equal, parallel holes whose centres lie on one circle. */

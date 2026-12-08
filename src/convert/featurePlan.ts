@@ -10,7 +10,7 @@ import { buildTriangleNeighbors } from "../mesh/topology";
 import { densify, type Chain } from "../sketch/halfProfile";
 import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
 import { forAnalysis } from "./analysisMesh";
-import { segmentMesh } from "./segment";
+import { segmentMesh, type Segmentation } from "./segment";
 
 export interface PlanLevel {
   /** heights along the plan normal */
@@ -44,18 +44,22 @@ const inside = (p: Vec2, poly: Vec2[]) => {
   return hit;
 };
 
-export function planFeatures(input: MeshData): FeaturePlan {
+/** `done` reuses a segmentation of forAnalysis(input) that the caller already has. */
+export function planFeatures(input: MeshData, done?: Segmentation): FeaturePlan {
   const tolerance = defaultTolerance(input);
   // sections and volume use the full mesh; only the surface segmentation uses the reduced one
   const { mesh } = cleanMesh(input, tolerance * 0.1);
-  const reduced = cleanMesh(forAnalysis(input), tolerance * 0.1).mesh;
-  const neighbors = buildTriangleNeighbors(reduced);
   const P = mesh.positions, I = mesh.indices;
   const verts: Vec3[] = Array.from({ length: P.length / 3 }, (_, i) => [P[3 * i], P[3 * i + 1], P[3 * i + 2]]);
   const lo = [0, 1, 2].map((c) => verts.reduce((m, v) => Math.min(m, v[c]), Infinity));
   const hi = [0, 1, 2].map((c) => verts.reduce((m, v) => Math.max(m, v[c]), -Infinity));
   const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-  const seg = segmentMesh(reduced, { tolerance, angleTolDeg: noiseAngleDeg(reduced, neighbors), size, neighbors });
+  const segment = () => {
+    const reduced = cleanMesh(forAnalysis(input), tolerance * 0.1).mesh;
+    const neighbors = buildTriangleNeighbors(reduced);
+    return segmentMesh(reduced, { tolerance, angleTolDeg: noiseAngleDeg(reduced, neighbors), size, neighbors });
+  };
+  const seg = done ?? segment();
   const planes = seg.regions.flatMap((r) => (r.surface.kind === "plane" ? [{ n: normalize(r.surface.normal), o: r.surface.origin, area: r.area }] : []));
   if (!planes.length) throw new Error("No flat faces found: this does not look like a prismatic part");
 
@@ -110,7 +114,7 @@ export function planFeatures(input: MeshData): FeaturePlan {
       if (depth % 2 === 1 && loop.points.length >= 8) {
         const pts = densify(loop, spacing);
         const fit = fitCircle2D(pts);
-        if (pts.every((p) => Math.abs(Math.hypot(p[0] - fit.center[0], p[1] - fit.center[1]) - fit.radius) < Math.max(0.1, fit.radius * 0.01))) {
+        if (pts.every((p) => Math.abs(Math.hypot(p[0] - fit.center[0], p[1] - fit.center[1]) - fit.radius) < Math.max(0.15, fit.radius * 0.02))) { // worn or noisy bores are a little out of round
           const same = holes.find((h) => Math.abs(h.to - from) < 1e-6 && Math.abs(h.radius - fit.radius) < 0.1 && Math.hypot(h.center[0] - fit.center[0], h.center[1] - fit.center[1]) < 0.1);
           if (same) same.to = to;
           else holes.push({ center: fit.center, radius: fit.radius, from, to });
