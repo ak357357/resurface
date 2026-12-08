@@ -155,7 +155,10 @@ Limits:
 - Only circular patterns about the center axis are found, not linear patterns.
 - Parts without clear flat faces, and organic shapes, are not supported.
 - Some fillets near gear teeth are replaced by straight chords.
-- It has been tried on one real scan; other test parts were generated from CAD.
+- It has been tried on two real scans; other test parts were generated from CAD.
+- Assemblies and jointed parts are rebuilt as one solid about one axis. On a 630 mm CV axle
+  scan (Artec 3D sample) the plain shaft matched within about 0.2 mm, but only about half of
+  all scan points did; the joints, boots and flange recesses differ by several millimetres in places.
 
 ### Other tools
 
