@@ -5,6 +5,7 @@ import type { CurvesArgs } from "../cad/kernelTypes";
 import type { Entity } from "../core/entities";
 import { frameToWorld } from "../core/vec";
 import { extractProfiles } from "../sketch/profiles";
+import { simplifyPolyline } from "../sketch/simplify";
 
 function curvesOf(e: Entity): CurvesArgs | null {
   switch (e.kind) {
@@ -15,11 +16,11 @@ function curvesOf(e: Entity): CurvesArgs | null {
     case "refpoint":
       return { polylines: [{ points: [e.def.position] }] };
     case "sketch3d":
-      return { polylines: e.curves.map((c) => ({ points: c.points, closed: c.closed, smooth: e.helix })) };
+      return { polylines: e.curves.map((c) => ({ points: e.helix ? c.points : simplifyPolyline(c.points), closed: c.closed, smooth: e.helix })) };
     case "sketch": {
       const { profile, openWires } = extractProfiles(e.sketch);
       return {
-        polylines: e.sections.map((sec) => ({ points: sec.points.map((p) => frameToWorld(e.frame, p)), closed: sec.closed })),
+        polylines: e.sections.map((sec) => ({ points: simplifyPolyline(sec.points).map((p) => frameToWorld(e.frame, p)), closed: sec.closed })),
         chains: [...profile.loops, ...openWires.map((w) => w.segments)].map((segments) => ({ frame: e.frame, segments })),
       };
     }

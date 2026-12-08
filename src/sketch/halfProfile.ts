@@ -49,3 +49,14 @@ export function densify(c: Chain, spacing: number): Vec2[] {
   if (c.closed) out.pop();
   return out;
 }
+
+/** Bounding box of many points (safe for any count). */
+export function bounds2(points: Vec2[]): { min: Vec2; max: Vec2 } {
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  for (const p of points)
+    for (const i of [0, 1] as const) {
+      min[i] = Math.min(min[i], p[i]);
+      max[i] = Math.max(max[i], p[i]);
+    }
+  return { min, max };
+}

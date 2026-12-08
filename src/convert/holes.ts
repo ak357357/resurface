@@ -4,6 +4,7 @@ import { add, cross, dot, normalize, scale, sub } from "../core/vec";
 import { fitCircle2D } from "../fit/fit2d";
 import { buildTriangleNeighbors } from "../mesh/topology";
 import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
+import { forAnalysis } from "./analysisMesh";
 import { segmentMesh } from "./segment";
 
 export interface Hole {
@@ -47,7 +48,7 @@ const basis = (z: Vec3): [Vec3, Vec3] => {
 /** Concave cylinders that go (nearly) all the way round. */
 export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
   const tolerance = defaultTolerance(input);
-  const { mesh } = cleanMesh(input, tolerance * 0.1);
+  const { mesh } = cleanMesh(forAnalysis(input), tolerance * 0.1);
   const neighbors = buildTriangleNeighbors(mesh);
   const P = mesh.positions, I = mesh.indices;
   const b = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
@@ -74,14 +75,18 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
     else groups.push({ def: d, regions: new Set([i]) });
   });
 
+  const byRegion: number[][] = seg.regions.map(() => []);
+  seg.labels.forEach((r, t) => {
+    if (r >= 0) byRegion[r].push(t);
+  });
+
   const holes: Hole[] = [];
   for (const g of groups) {
     const axis = normalize(g.def.axis);
     const [x, y] = basis(axis);
     const sectors = new Set<number>();
     let inward = 0, hMin = Infinity, hMax = -Infinity;
-    for (let t = 0; t < I.length / 3; t++) {
-      if (!g.regions.has(seg.labels[t])) continue;
+    for (const t of [...g.regions].flatMap((r) => byRegion[r])) {
       const [p, q, r] = [vertex(I[3 * t]), vertex(I[3 * t + 1]), vertex(I[3 * t + 2])];
       const off = sub(scale(add(add(p, q), r), 1 / 3), g.def.origin);
       const radial = sub(off, scale(axis, dot(off, axis)));

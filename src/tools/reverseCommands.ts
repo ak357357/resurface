@@ -7,9 +7,9 @@ import { add, cross, dot, normalize, scale, sub } from "../core/vec";
 import type { BoltCircle, Hole } from "../convert/holes";
 import { metricMatch } from "../convert/holes";
 import { helixPoints } from "../cad/helix";
-import { detectHelix } from "../fit/helix";
+import type { DetectedHelix } from "../fit/helix";
 import { autoSketch } from "../sketch/fit2d";
-import { densify, halfProfile } from "../sketch/halfProfile";
+import { bounds2, densify, halfProfile } from "../sketch/halfProfile";
 import { addCircle, addLine, addPoint, createSketch, ensureOrigin, findNearest } from "../sketch/model";
 import { compute } from "../app/compute";
 import { computeSection, mergeSketch } from "./sketchTool";
@@ -78,7 +78,8 @@ export async function turnedProfileCommand(app: App): Promise<void> {
   ensureOrigin(sketch);
   const pointAt = (p: [number, number]) => findNearest(sketch, p, 0.2, { pointsOnly: true })?.id ?? addPoint(sketch, p);
   const all = chains.flatMap((c) => c.points);
-  const extent = Math.max(...all.map((p) => p[0])) + Math.max(...all.map((p) => p[1])) - Math.min(...all.map((p) => p[1]));
+  const box = bounds2(all);
+  const extent = box.max[0] + box.max[1] - box.min[1];
   const spacing = Math.max(0.05, extent / 400);
   for (const c of chains) {
     mergeSketch(sketch, autoSketch(densify(c, spacing), { tolerance: 0.1, closed: c.closed, horizontalVertical: true }), pointAt);
@@ -97,8 +98,8 @@ export async function autoHelixCommand(app: App): Promise<void> {
   const mesh = app.activeMesh();
   const rt = mesh ? app.sync?.meshRuntime(mesh.id) : undefined;
   if (!mesh || !rt) throw new Error("Import a scan first");
-  await app.busy("Detecting helix", () => {
-    const h = detectHelix(rt.mesh, rt.selectionCount ? rt.selectedTriangles() : undefined);
+  await app.busy("Detecting helix", async () => {
+    const h = await compute.run<DetectedHelix>("detectHelix", { mesh: mesh.mesh, triangles: rt.selectionCount ? rt.selectedTriangles() : undefined });
     const name = app.doc.uniqueName(`Helix R${h.radius.toFixed(2)} P${h.pitch.toFixed(2)} T${h.turns.toFixed(1)} ${h.leftHand ? "LH" : "RH"}`);
     const length = h.pitch * h.turns;
     const e = app.doc.transact("Auto helix", () => {

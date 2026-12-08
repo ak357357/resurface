@@ -201,6 +201,10 @@ const jobs: Record<string, Job> = {
     const { planFeatures } = await import("../convert/featurePlan");
     return planFeatures(mesh);
   },
+  async detectHelix({ mesh, triangles }: { mesh: MeshData; triangles?: Uint32Array }) {
+    const { detectHelix } = await import("../fit/helix");
+    return detectHelix(mesh, triangles);
+  },
   async autoRepair({ mesh }: { mesh: MeshData }) {
     const { autoRepair } = await import("../mesh/autoRepair");
     const { prepareMeshData } = await import("../app/prepare");

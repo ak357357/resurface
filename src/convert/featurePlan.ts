@@ -9,6 +9,7 @@ import { sectionMesh } from "../mesh/section";
 import { buildTriangleNeighbors } from "../mesh/topology";
 import { densify, type Chain } from "../sketch/halfProfile";
 import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
+import { forAnalysis } from "./analysisMesh";
 import { segmentMesh } from "./segment";
 
 export interface PlanLevel {
@@ -45,14 +46,16 @@ const inside = (p: Vec2, poly: Vec2[]) => {
 
 export function planFeatures(input: MeshData): FeaturePlan {
   const tolerance = defaultTolerance(input);
+  // sections and volume use the full mesh; only the surface segmentation uses the reduced one
   const { mesh } = cleanMesh(input, tolerance * 0.1);
-  const neighbors = buildTriangleNeighbors(mesh);
+  const reduced = cleanMesh(forAnalysis(input), tolerance * 0.1).mesh;
+  const neighbors = buildTriangleNeighbors(reduced);
   const P = mesh.positions, I = mesh.indices;
   const verts: Vec3[] = Array.from({ length: P.length / 3 }, (_, i) => [P[3 * i], P[3 * i + 1], P[3 * i + 2]]);
   const lo = [0, 1, 2].map((c) => verts.reduce((m, v) => Math.min(m, v[c]), Infinity));
   const hi = [0, 1, 2].map((c) => verts.reduce((m, v) => Math.max(m, v[c]), -Infinity));
   const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-  const seg = segmentMesh(mesh, { tolerance, angleTolDeg: noiseAngleDeg(mesh, neighbors), size, neighbors });
+  const seg = segmentMesh(reduced, { tolerance, angleTolDeg: noiseAngleDeg(reduced, neighbors), size, neighbors });
   const planes = seg.regions.flatMap((r) => (r.surface.kind === "plane" ? [{ n: normalize(r.surface.normal), o: r.surface.origin, area: r.area }] : []));
   if (!planes.length) throw new Error("No flat faces found: this does not look like a prismatic part");
 

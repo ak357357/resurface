@@ -6,7 +6,7 @@ import type { BodyEntity, FeatureDef, PrimitiveEntity, SketchEntity } from "../c
 import { add, scale } from "../core/vec";
 import { frameAt, type FeaturePlan } from "../convert/featurePlan";
 import { autoSketch } from "../sketch/fit2d";
-import { densify } from "../sketch/halfProfile";
+import { bounds2, densify } from "../sketch/halfProfile";
 import { addCircle, addPoint, createSketch, ensureOrigin, findNearest, type Sketch } from "../sketch/model";
 import { mergeSketch } from "./sketchTool";
 
@@ -16,7 +16,8 @@ export async function autoTreeCommand(app: App): Promise<void> {
   await app.busy("Analysing the model", async () => {
     const plan = await compute.run<FeaturePlan>("planFeatures", { mesh: mesh.mesh });
     const all = plan.levels.flatMap((l) => l.chains.flatMap((c) => c.points));
-    const span = Math.max(...all.map((p) => p[0])) - Math.min(...all.map((p) => p[0]));
+    const box = bounds2(all);
+    const span = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1]);
     const spacing = Math.max(0.05, span / 600);
     let step = 0;
     let bodyId = "";
@@ -26,7 +27,7 @@ export async function autoTreeCommand(app: App): Promise<void> {
       const plane = (h: number, text: string) => {
         const f = frameAt(plan, h);
         // place the displayed plane under the part, not at the world origin
-        const origin = add(f.origin, add(scale(f.xAxis, (Math.max(...all.map((p) => p[0])) + Math.min(...all.map((p) => p[0]))) / 2), scale(f.yAxis, (Math.max(...all.map((p) => p[1])) + Math.min(...all.map((p) => p[1]))) / 2)));
+        const origin = add(f.origin, add(scale(f.xAxis, (box.min[0] + box.max[0]) / 2), scale(f.yAxis, (box.min[1] + box.max[1]) / 2)));
         app.doc.add<PrimitiveEntity>({ id: newId("r"), kind: "primitive", name: label(text), visible: true, def: { kind: "plane", origin, normal: f.zAxis }, meshId: mesh.id, displaySize: span * 0.65, step });
       };
       const sketchAt = (h: number, text: string, sketch: Sketch) => {
