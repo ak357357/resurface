@@ -120,6 +120,8 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       // ----------------------------------------------------------- reference
       case "detectHoles":
         return (await import("./reverseCommands")).detectHolesCommand(app);
+      case "autoHelix":
+        return (await import("./reverseCommands")).autoHelixCommand(app);
       case "turnedProfile":
         return (await import("./reverseCommands")).turnedProfileCommand(app);
       case "fitPlane":

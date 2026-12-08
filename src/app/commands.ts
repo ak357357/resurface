@@ -56,6 +56,7 @@ export const COMMANDS: CommandDef[] = [
 
   // Reference geometry
   { id: "detectHoles", label: "Detect Holes", icon: CircleDot, tab: "reference", group: "Reverse", tooltip: "Find holes, metric sizes and bolt circles in the scan", requires: ["mesh"] },
+  { id: "autoHelix", label: "Auto Helix", icon: Orbit, tab: "reference", group: "Reverse", tooltip: "Helix curve from a scanned spring or thread (select its surface first)", requires: ["mesh"] },
   { id: "turnedProfile", label: "Turned Profile", icon: Rotate3d, tab: "reference", group: "Reverse", tooltip: "Half profile of a shaft or bush about the selected axis", requires: ["mesh"] },
   { id: "fitPlane", label: "Plane", icon: Square, tab: "reference", group: "Primitives", tooltip: "Fit a plane to the selected triangles", requires: ["selection"] },
   { id: "fitCylinder", label: "Cylinder", icon: Cylinder, tab: "reference", group: "Primitives", tooltip: "Fit a cylinder to the selected triangles", requires: ["selection"] },

@@ -1,11 +1,13 @@
 /** Reverse-engineering commands: hole / PCD detection and turned-part profile. */
 import type { App } from "../app/App";
 import { newId } from "../core/document";
-import type { PrimitiveEntity, RefLineEntity, SketchEntity } from "../core/entities";
+import type { PrimitiveEntity, RefLineEntity, Sketch3DEntity, SketchEntity } from "../core/entities";
 import type { Frame, Vec3 } from "../core/types";
 import { add, cross, dot, normalize, scale, sub } from "../core/vec";
 import type { BoltCircle, Hole } from "../convert/holes";
 import { metricMatch } from "../convert/holes";
+import { helixPoints } from "../cad/helix";
+import { detectHelix } from "../fit/helix";
 import { autoSketch } from "../sketch/fit2d";
 import { densify, halfProfile } from "../sketch/halfProfile";
 import { addCircle, addLine, addPoint, createSketch, ensureOrigin, findNearest } from "../sketch/model";
@@ -89,4 +91,22 @@ export async function turnedProfileCommand(app: App): Promise<void> {
   );
   app.setActiveEntity(e.id);
   app.toast("success", "Half profile created. Check it, then use Revolve with the Sketch Y axis.");
+}
+
+export async function autoHelixCommand(app: App): Promise<void> {
+  const mesh = app.activeMesh();
+  const rt = mesh ? app.sync?.meshRuntime(mesh.id) : undefined;
+  if (!mesh || !rt) throw new Error("Import a scan first");
+  await app.busy("Detecting helix", () => {
+    const h = detectHelix(rt.mesh, rt.selectionCount ? rt.selectedTriangles() : undefined);
+    const name = app.doc.uniqueName(`Helix R${h.radius.toFixed(2)} P${h.pitch.toFixed(2)} T${h.turns.toFixed(1)} ${h.leftHand ? "LH" : "RH"}`);
+    const length = h.pitch * h.turns;
+    const e = app.doc.transact("Auto helix", () => {
+      app.doc.add<RefLineEntity>({ id: newId("l"), kind: "refline", name: app.doc.uniqueName(`${name} axis`), visible: true, def: { kind: "line", origin: h.origin, direction: h.axis }, tMin: -h.pitch, tMax: length + h.pitch });
+      return app.doc.add<Sketch3DEntity>({ id: newId("s3"), kind: "sketch3d", name, visible: true, curves: [{ points: helixPoints(h), closed: false }], meshId: mesh.id, helix: true });
+    });
+    rt.clearSelection();
+    app.setActiveEntity(e.id);
+    app.toast("success", `Helix: outer Ø${h.outerDiameter.toFixed(2)}, inner Ø${h.innerDiameter.toFixed(2)}, pitch ${h.pitch.toFixed(3)}, ${h.turns.toFixed(1)} turns, ${h.leftHand ? "left" : "right"} hand`);
+  });
 }

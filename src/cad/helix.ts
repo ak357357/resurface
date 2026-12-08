@@ -9,12 +9,14 @@ export interface HelixParams {
   pitch: number;
   turns: number;
   leftHand?: boolean;
+  /** direction from the axis to the first point (default: any perpendicular) */
+  xDir?: Vec3;
 }
 
 export function helixPoints(h: HelixParams): Vec3[] {
   if (!(h.radius > 0 && h.pitch > 0 && h.turns > 0)) throw new Error("Radius, pitch and turns must be positive");
   const z = normalize(h.axis);
-  const x = normalize(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z));
+  const x = h.xDir ? normalize(h.xDir) : normalize(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z));
   const y = cross(z, x);
   const n = Math.max(8, Math.ceil(h.turns * 36));
   return Array.from({ length: n + 1 }, (_, i) => {
