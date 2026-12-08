@@ -455,6 +455,7 @@ const probes = (h: PlanHole): Vec2[] => [h.center, ...[0, 1, 2, 3].map((i): Vec2
 /** Cuts for round holes: equally spaced equal holes become one hole and a circular pattern. */
 function holeSteps(plan: FeaturePlan, holes: PlanHole[], over: Overshoot, axisAt: (h: number) => Pattern["axisOrigin"], center: Vec2 | null): TreeStep[] {
   const steps: TreeStep[] = [];
+  holes = holes.filter((h) => h.radius > 0.75); // smaller loops in a section are scan noise
   const left = new Set(holes);
   const cut = (name: string, list: PlanHole[], pattern?: Pattern) => {
     // a through hole must run past the faces, or a thin skin or a failed cut is left behind
@@ -479,7 +480,10 @@ function holeSteps(plan: FeaturePlan, holes: PlanHole[], over: Overshoot, axisAt
       cut(`Cut hole D${(2 * h.radius).toFixed(2)}, pattern x${count}`, [h], { count, axisOrigin: axisAt(h.from), axisDir: plan.frame.zAxis });
     }
   }
-  for (const group of holeGroups({ ...plan, holes: [...left] })) cut(`Cut ${group.length} hole${group.length > 1 ? "s" : ""}`, group);
+  for (const group of holeGroups({ ...plan, holes: [...left] })) {
+    const sizes = [...new Set(group.map((h) => `D${(2 * h.radius).toFixed(1)}`))].join(", ");
+    cut(group.length > 1 ? `Cut ${group.length} holes ${sizes}` : `Cut hole ${sizes}`, group);
+  }
   return steps;
 }
 
