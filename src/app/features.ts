@@ -19,6 +19,8 @@ export function featureDependencies(f: FeatureDef): string[] {
     case "sweep":
       return [f.pathId, f.sketchId, f.cutFrom].filter((id): id is string => !!id);
     case "pattern":
+    case "split":
+    case "thicken":
       return [f.baseId];
     case "loft":
       return f.sketchIds;
@@ -74,6 +76,34 @@ export async function buildPattern(app: App, k: KernelClient, f: Extract<Feature
   return f.kind === "linear"
     ? k.linearPattern(base, f.axisDir, f.count, f.value, { fuse: true })
     : k.circularPattern(base, f.axisOrigin, f.axisDir, f.count, f.value, { fuse: true });
+}
+
+/** Cut a body with a plane, keeping one side (by subtracting a large block) or both pieces. */
+export async function buildSplit(app: App, k: KernelClient, f: Extract<FeatureDef, { type: "split" }>): Promise<number> {
+  const base = await app.features.ensureShape(f.baseId);
+  const { bbox } = await k.info(base);
+  const n = normalize(f.planeNormal);
+  const mid = bbox.min.map((v, i) => (v + bbox.max[i]) / 2) as typeof n;
+  const diag = Math.hypot(...sub(bbox.max, bbox.min));
+  // centre of the cutting plane next to the body, so the block surely covers it
+  const off = sub(mid, f.planeOrigin);
+  const d = off[0] * n[0] + off[1] * n[1] + off[2] * n[2];
+  const origin = mid.map((v, i) => v - d * n[i]) as typeof n;
+  const x = normalize(cross(Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], n));
+  const frame: Frame = { origin, xAxis: x, yAxis: cross(n, x), zAxis: n };
+  const h = diag + Math.abs(d);
+  const square: Profile2D = { loops: [[
+    { type: "line", a: [-h, -h], b: [h, -h] }, { type: "line", a: [h, -h], b: [h, h] },
+    { type: "line", a: [h, h], b: [-h, h] }, { type: "line", a: [-h, h], b: [-h, -h] },
+  ]] };
+  const tool = f.keep === "both"
+    ? await k.primitiveFace({ kind: "plane", origin, normal: n }, { size: 2 * h })
+    : await k.extrude({ frame, profile: square, distance: f.keep === "front" ? -h : h });
+  try {
+    return f.keep === "both" ? await k.split(base, tool) : await k.boolean("cut", base, tool);
+  } finally {
+    void k.release(tool);
+  }
 }
 
 export class FeatureEvaluator {
@@ -144,6 +174,12 @@ export class FeatureEvaluator {
           break;
         case "pattern":
           id = await buildPattern(this.app, k, f);
+          break;
+        case "split":
+          id = await buildSplit(this.app, k, f);
+          break;
+        case "thicken":
+          id = await k.thicken(await this.ensureShape(f.baseId), f.thickness);
           break;
         case "fitSurface":
           id = await k.bsplineSurfaceFace({ surface: f.surface });

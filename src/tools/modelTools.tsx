@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { App } from "../app/App";
 import { newId } from "../core/document";
 import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, Sketch3DEntity, SketchEntity } from "../core/entities";
-import { applyCut, buildPattern, buildSweep } from "../app/features";
+import { applyCut, buildPattern, buildSplit, buildSweep } from "../app/features";
 import { helixPoints } from "../cad/helix";
 import type { Frame, Vec3 } from "../core/types";
 import { frameToWorld, normalize } from "../core/vec";
@@ -173,7 +173,7 @@ abstract class FeatureTool<S extends object> extends Tool<S> {
     }
     const consumes =
       f.type === "boolean" ? [f.targetId, f.toolId]
-      : f.type === "fillet" || f.type === "chamfer" || f.type === "pattern" ? [f.baseId]
+      : f.type === "fillet" || f.type === "chamfer" || f.type === "pattern" || f.type === "split" || f.type === "thicken" ? [f.baseId]
       : (f.type === "extrude" || f.type === "revolve" || f.type === "sweep") && f.cutFrom ? [f.cutFrom]
       : undefined;
     if (this.editId) {
@@ -216,6 +216,10 @@ async function buildFeature(app: App, k: import("../cad/KernelClient").KernelCli
       return buildSweep(app, k, f);
     case "pattern":
       return buildPattern(app, k, f);
+    case "split":
+      return buildSplit(app, k, f);
+    case "thicken":
+      return k.thicken(await app.features.ensureShape(f.baseId), f.thickness);
     case "extrude": {
       const s = sk(f.sketchId);
       const ex = extractProfiles(s.sketch.entities.length ? s.sketch : s.sketch);
@@ -973,6 +977,92 @@ class HelixTool extends Tool<{ axis: string; radius: number; pitch: number; turn
   }
 }
 
+// ---------------------------------------------------------------------------
+// Split / thicken
+// ---------------------------------------------------------------------------
+
+class SplitTool extends FeatureTool<{ baseId: string; plane: string; keep: "front" | "back" | "both"; error: string | null }> {
+  id = "splitBody";
+  label = "Split";
+  hint = "Cuts a body or surface with a fitted or world plane.";
+  constructor(app: App, edit?: BodyEntity) {
+    const f = edit?.feature.type === "split" ? edit.feature : null;
+    const planes = app.doc.ofKind("primitive").filter((p) => p.def.kind === "plane");
+    super(app, { baseId: f?.baseId ?? defaultBody(app), plane: f ? "saved" : (planes[0]?.id ?? "world:XY"), keep: f?.keep ?? "back", error: null });
+    if (edit) this.editId = edit.id;
+  }
+  baseName() {
+    return "Split";
+  }
+  private planeDef(): { origin: Vec3; normal: Vec3 } | null {
+    const p = this.s.plane;
+    if (p === "saved") {
+      const f = this.app.doc.get<BodyEntity>(this.editId!)?.feature;
+      return f?.type === "split" ? { origin: f.planeOrigin, normal: f.planeNormal } : null;
+    }
+    if (p.startsWith("world:")) return { origin: [0, 0, 0], normal: p === "world:YZ" ? [1, 0, 0] : p === "world:ZX" ? [0, 1, 0] : [0, 0, 1] };
+    const e = this.app.doc.get<PrimitiveEntity>(p);
+    return e?.def.kind === "plane" ? { origin: e.def.origin, normal: e.def.normal } : null;
+  }
+  feature(): FeatureDef | null {
+    const pd = this.planeDef();
+    return pd && this.s.baseId ? { type: "split", baseId: this.s.baseId, planeOrigin: pd.origin, planeNormal: pd.normal, keep: this.s.keep } : null;
+  }
+  renderPanel() {
+    const s = this.s;
+    const planes = [
+      ...(this.editId ? [{ value: "saved", label: "Current plane" }] : []),
+      ...this.app.doc.ofKind("primitive").filter((p) => p.def.kind === "plane").map((p) => ({ value: p.id, label: p.name })),
+      ...["XY", "YZ", "ZX"].map((a) => ({ value: `world:${a}`, label: `World ${a}` })),
+    ];
+    return (
+      <Section title="Split">
+        <Field label="Body">
+          <Select value={s.baseId} options={bodyOptions(this.app).filter((b) => b.value !== this.editId)} onChange={(baseId) => this.upd({ baseId })} />
+        </Field>
+        <Field label="Plane">
+          <Select value={s.plane} options={planes} onChange={(plane) => this.upd({ plane })} />
+        </Field>
+        <Field label="Keep">
+          <Segmented value={s.keep} options={[{ value: "front", label: "Front" }, { value: "back", label: "Back" }, { value: "both", label: "Both" }]} onChange={(keep) => this.upd({ keep })} />
+        </Field>
+        {this.errorNote()}
+      </Section>
+    );
+  }
+}
+
+class ThickenTool extends FeatureTool<{ baseId: string; thickness: number; error: string | null }> {
+  id = "thicken";
+  label = "Thicken";
+  hint = "Turns a surface into a solid. A negative value thickens the other way.";
+  constructor(app: App, edit?: BodyEntity) {
+    const f = edit?.feature.type === "thicken" ? edit.feature : null;
+    super(app, { baseId: f?.baseId ?? defaultBody(app), thickness: f?.thickness ?? 2, error: null });
+    if (edit) this.editId = edit.id;
+  }
+  baseName() {
+    return "Thicken";
+  }
+  feature(): FeatureDef | null {
+    return this.s.baseId && this.s.thickness ? { type: "thicken", baseId: this.s.baseId, thickness: this.s.thickness } : null;
+  }
+  renderPanel() {
+    const s = this.s;
+    return (
+      <Section title="Thicken">
+        <Field label="Surface">
+          <Select value={s.baseId} options={bodyOptions(this.app).filter((b) => b.value !== this.editId)} onChange={(baseId) => this.upd({ baseId })} />
+        </Field>
+        <Field label="Thickness">
+          <NumberInput value={s.thickness} unit="mm" step={0.5} onChange={(thickness) => this.upd({ thickness })} />
+        </Field>
+        {this.errorNote()}
+      </Section>
+    );
+  }
+}
+
 export function startModelTool(app: App, id: string): void {
   if (id === "cutExtrude" || id === "cutRevolve") {
     if (!defaultBody(app)) throw new Error("Create a body to cut first");
@@ -988,6 +1078,8 @@ export function startModelTool(app: App, id: string): void {
     fillet: FilletTool,
     mirror: MirrorTool,
     sweep: SweepTool,
+    splitBody: SplitTool,
+    thicken: ThickenTool,
     helix: HelixTool,
   };
   const T = map[id];
@@ -1003,6 +1095,10 @@ export async function editBody(app: App, id: string): Promise<void> {
       return app.startTool(new SweepTool(app, b));
     case "pattern":
       return app.startTool(new PatternTool(app, b));
+    case "split":
+      return app.startTool(new SplitTool(app, b));
+    case "thicken":
+      return app.startTool(new ThickenTool(app, b));
     case "extrude":
       return app.startTool(new ExtrudeTool(app, b));
     case "revolve":

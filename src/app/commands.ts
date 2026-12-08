@@ -55,6 +55,8 @@ export const COMMANDS: CommandDef[] = [
   { id: "connectedSel", label: "Connected", icon: Blend, tab: "mesh", group: "Selection", tooltip: "Extend the selection to whole connected pieces", requires: ["selection"] },
 
   // Reference geometry
+  { id: "detectHoles", label: "Detect Holes", icon: CircleDot, tab: "reference", group: "Reverse", tooltip: "Find holes, metric sizes and bolt circles in the scan", requires: ["mesh"] },
+  { id: "turnedProfile", label: "Turned Profile", icon: Rotate3d, tab: "reference", group: "Reverse", tooltip: "Half profile of a shaft or bush about the selected axis", requires: ["mesh"] },
   { id: "fitPlane", label: "Plane", icon: Square, tab: "reference", group: "Primitives", tooltip: "Fit a plane to the selected triangles", requires: ["selection"] },
   { id: "fitCylinder", label: "Cylinder", icon: Cylinder, tab: "reference", group: "Primitives", tooltip: "Fit a cylinder to the selected triangles", requires: ["selection"] },
   { id: "fitCone", label: "Cone", icon: Cone, tab: "reference", group: "Primitives", tooltip: "Fit a cone to the selected triangles", requires: ["selection"] },
@@ -91,6 +93,8 @@ export const COMMANDS: CommandDef[] = [
   { id: "fillet", label: "Fillet", icon: Squircle, tab: "model", group: "Modify", tooltip: "Round edges of a body", requires: ["body"], pro: true },
   { id: "linearPattern", label: "Linear Pattern", icon: Copy, tab: "model", group: "Modify", tooltip: "Repeat a body along a direction", requires: ["body"] },
   { id: "circularPattern", label: "Circular Pattern", icon: CircleDot, tab: "model", group: "Modify", tooltip: "Repeat a body around an axis", requires: ["body"] },
+  { id: "splitBody", label: "Split", icon: Scissors, tab: "model", group: "Modify", tooltip: "Cut a body or surface with a plane", requires: ["body"] },
+  { id: "thicken", label: "Thicken", icon: Shell, tab: "model", group: "Modify", tooltip: "Give a surface a thickness", requires: ["body"] },
   { id: "mirror", label: "Mirror", icon: FlipHorizontal, tab: "model", group: "Modify", tooltip: "Mirror a body about a plane", requires: ["body"], pro: true },
 
   // Freeform

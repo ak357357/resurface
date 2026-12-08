@@ -118,6 +118,10 @@ export async function executeCommand(app: App, id: string): Promise<void> {
         return m.runMeshCommand(app, id);
       }
       // ----------------------------------------------------------- reference
+      case "detectHoles":
+        return (await import("./reverseCommands")).detectHolesCommand(app);
+      case "turnedProfile":
+        return (await import("./reverseCommands")).turnedProfileCommand(app);
       case "fitPlane":
       case "fitCylinder":
       case "fitCone":
@@ -167,6 +171,8 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "helix":
       case "cutExtrude":
       case "cutRevolve":
+      case "splitBody":
+      case "thicken":
       case "linearPattern":
       case "circularPattern": {
         const m = await import("./modelTools");

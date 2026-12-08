@@ -150,6 +150,8 @@ export type FeatureDef =
       diameter: number;
       cutFrom?: string;
     }
+  | { type: "split"; baseId: string; planeOrigin: Vec3; planeNormal: Vec3; keep: "front" | "back" | "both" }
+  | { type: "thicken"; baseId: string; thickness: number }
   | {
       type: "pattern";
       kind: "linear" | "circular";

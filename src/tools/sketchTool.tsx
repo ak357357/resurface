@@ -5,8 +5,7 @@
  *    constraints and dimensions (geometric solver), trim and fillet.
  */
 import * as THREE from "three";
-import {
-  MousePointer2, Slash, Spline as SplineIcon, Circle as CircleIcon, RectangleHorizontal, Ruler, Scissors, Squircle,
+import { Copy, MousePointer2, Slash, Spline as SplineIcon, Circle as CircleIcon, RectangleHorizontal, Ruler, Scissors, Squircle,
   WandSparkles, Trash2, Focus, Minus, CornerDownRight, Waypoints,
 } from "lucide-react";
 import type { App } from "../app/App";
@@ -21,6 +20,8 @@ import {
   validateConstraint, type Constraint, type DimensionConstraint, type Sketch, ensureOrigin, mergePoints, ORIGIN_ID,
 } from "../sketch/model";
 import { roundDimensions } from "../sketch/roundDims";
+import type { BodyView } from "../viewer/views";
+import { classifyEdge } from "../sketch/projectEdge";
 import { solveSketch } from "../sketch/solver";
 import { Tool, type ToolPointerEvent } from "./Tool";
 import { lazy } from "../app/lazy";
@@ -287,7 +288,7 @@ export function startSectionTool(app: App, multi: boolean): void {
 // Sketch editor
 // ---------------------------------------------------------------------------
 
-type DrawMode = "select" | "line" | "arc" | "circle" | "rect" | "spline" | "fitLine" | "fitArc" | "fitCircle" | "autoFit" | "trim" | "fillet" | "dimension";
+type DrawMode = "select" | "line" | "arc" | "circle" | "rect" | "spline" | "fitLine" | "fitArc" | "fitCircle" | "autoFit" | "convert" | "trim" | "fillet" | "dimension";
 
 interface SketchEditState {
   mode: DrawMode;
@@ -317,6 +318,7 @@ const MODES: { mode: DrawMode; label: string; icon: typeof Slash; tip: string }[
   { mode: "fitArc", label: "Fit arc", icon: Waypoints, tip: "Drag a box over section points to fit an arc" },
   { mode: "fitCircle", label: "Fit circle", icon: CircleIcon, tip: "Drag a box over section points to fit a circle" },
   { mode: "autoFit", label: "Auto fit", icon: WandSparkles, tip: "Click a section curve (or drag a box) to fit lines & arcs automatically" },
+  { mode: "convert", label: "Convert", icon: Copy, tip: "Convert Entities: click a body edge to project it onto the sketch" },
   { mode: "trim", label: "Trim", icon: Scissors, tip: "Click the part of an entity to remove" },
   { mode: "fillet", label: "Fillet", icon: Squircle, tip: "Click a corner shared by two lines" },
   { mode: "dimension", label: "Dimension", icon: Ruler, tip: "Dimension (D): circle/arc = size, a line twice = length, two items = distance or angle" },
@@ -712,6 +714,10 @@ class SketchEditTool extends Tool<SketchEditState> {
       case "fitLine":
       case "fitArc":
       case "fitCircle":
+      case "convert": {
+        this.convertEdgeAt(e);
+        return true;
+      }
       case "autoFit": {
         this.box = { a: p, b: p, screenA: { x: e.x, y: e.y } };
         return true;
@@ -937,6 +943,39 @@ class SketchEditTool extends Tool<SketchEditState> {
       this.app.setStatus(`Auto fit created ${created} entities (tolerance ${tol} mm)`);
     }
     void e;
+  }
+
+  /** Project the body edge under the cursor into the sketch. */
+  private convertEdgeAt(e: ToolPointerEvent) {
+    const viewer = this.app.viewer!;
+    let best: Float32Array | null = null, bestD = 10;
+    for (const body of this.app.doc.ofKind("body")) {
+      if (!body.visible) continue;
+      for (const edge of this.app.sync?.view<BodyView>(body.id)?.tess?.edges ?? []) {
+        const p = edge.points;
+        for (let i = 0; i + 5 < p.length; i += 3) {
+          const a = viewer.worldToScreen([p[i], p[i + 1], p[i + 2]]);
+          const b = viewer.worldToScreen([p[i + 3], p[i + 4], p[i + 5]]);
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const u = Math.max(0, Math.min(1, ((e.x - a.x) * dx + (e.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+          const d = Math.hypot(a.x + u * dx - e.x, a.y + u * dy - e.y);
+          if (d < bestD) [best, bestD] = [p, d];
+        }
+      }
+    }
+    if (!best) return;
+    const pts: Vec2[] = [];
+    for (let i = 0; i < best.length; i += 3) pts.push(worldToFrame(this.frame, [best[i], best[i + 1], best[i + 2]]));
+    const r = classifyEdge(pts);
+    if (!r) return void this.app.toast("info", "That edge is seen end-on from this sketch plane");
+    this.edit("Convert entities", (s) => {
+      const at = (p: Vec2) => findNearest(s, p, 0.01, { pointsOnly: true })?.id ?? addPoint(s, p);
+      const opts = { construction: this.s.construction };
+      if (r.type === "line") addLine(s, at(r.a), at(r.b), opts);
+      else if (r.type === "circle") addCircle(s, at(r.center), r.radius, opts);
+      else if (r.type === "arc") addArc3(s, at(r.start), r.mid, at(r.end), opts);
+      else for (let i = 1; i < r.points.length; i++) addLine(s, at(r.points[i - 1]), at(r.points[i]), opts);
+    });
   }
 
   private tryDimension(sel: string[], waitForSecond: boolean) {
@@ -1385,7 +1424,7 @@ function autoTangent(s: Sketch, ids: string[], maxDeg: number, smallArc = 0): vo
 }
 
 /** Copy another sketch's points/entities/constraints into `s`, merging coincident endpoints. */
-function mergeSketch(s: Sketch, sub: Sketch, pointAt: (p: Vec2) => string): number {
+export function mergeSketch(s: Sketch, sub: Sketch, pointAt: (p: Vec2) => string): number {
   const map = new Map<string, string>();
   const endpointIds = new Set<string>();
   for (const e of sub.entities) {
