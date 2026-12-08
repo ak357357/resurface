@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { App } from "../app/App";
 import { newId } from "../core/document";
 import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, Sketch3DEntity, SketchEntity } from "../core/entities";
-import { applyCut, buildPattern, buildSplit, buildSweep } from "../app/features";
+import { applyCut, applyJoin, buildPattern, buildSplit, buildSweep } from "../app/features";
 import { helixPoints } from "../cad/helix";
 import type { Frame, Vec3 } from "../core/types";
 import { frameToWorld, normalize } from "../core/vec";
@@ -175,6 +175,7 @@ abstract class FeatureTool<S extends object> extends Tool<S> {
       f.type === "boolean" ? [f.targetId, f.toolId]
       : f.type === "fillet" || f.type === "chamfer" || f.type === "pattern" || f.type === "split" || f.type === "thicken" ? [f.baseId]
       : (f.type === "extrude" || f.type === "revolve" || f.type === "sweep") && f.cutFrom ? [f.cutFrom]
+      : f.type === "extrude" && f.joinTo ? [f.joinTo]
       : undefined;
     if (this.editId) {
       this.app.doc.transact(`Edit ${this.baseName()}`, () => {
@@ -224,7 +225,7 @@ async function buildFeature(app: App, k: import("../cad/KernelClient").KernelCli
       const s = sk(f.sketchId);
       const ex = extractProfiles(s.sketch.entities.length ? s.sketch : s.sketch);
       if (ex.profile.loops.length)
-        return applyCut(app, k, f.cutFrom, await k.extrude({ frame: s.frame, profile: ex.profile, distance: f.distance, distance2: f.distance2, solid: f.solid, draftDeg: f.draftDeg }));
+        return applyJoin(app, k, f.joinTo, await applyCut(app, k, f.cutFrom, await k.extrude({ frame: s.frame, profile: ex.profile, distance: f.distance, distance2: f.distance2, solid: f.solid, draftDeg: f.draftDeg })));
       if (f.cutFrom) throw new Error("A cut needs a closed profile");
       if (ex.openWires.length) return k.extrudeWire({ frame: s.frame, wire: ex.openWires[0], distance: f.distance, distance2: f.distance2 });
       throw new Error("The sketch has no closed profile or curve to extrude");
@@ -269,6 +270,8 @@ interface ExtrudeState {
   solid: boolean;
   draftDeg: number;
   cutFrom: string;
+  /** kept while editing a boss that is merged into a body */
+  joinTo: string;
   error: string | null;
 }
 
@@ -288,6 +291,7 @@ class ExtrudeTool extends FeatureTool<ExtrudeState> {
       solid: f?.solid ?? true,
       draftDeg: f?.draftDeg ?? 0,
       cutFrom: f?.cutFrom ?? (cut ? defaultBody(app) : ""),
+      joinTo: f?.joinTo ?? "",
       error: null,
     });
     if (edit) this.editId = edit.id;
@@ -302,7 +306,7 @@ class ExtrudeTool extends FeatureTool<ExtrudeState> {
     const s = this.s;
     if (!s.sketchId) return null;
     const d2 = s.mode === "one" ? 0 : s.mode === "symmetric" ? s.distance : s.distance2;
-    return { type: "extrude", sketchId: s.sketchId, distance: s.distance, distance2: d2, solid: s.cutFrom ? true : s.solid, draftDeg: s.draftDeg || undefined, cutFrom: s.cutFrom || undefined };
+    return { type: "extrude", sketchId: s.sketchId, distance: s.distance, distance2: d2, solid: s.cutFrom ? true : s.solid, draftDeg: s.draftDeg || undefined, cutFrom: s.cutFrom || undefined, joinTo: (!s.cutFrom && s.joinTo) || undefined };
   }
 
   protected refresh() {

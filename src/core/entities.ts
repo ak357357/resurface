@@ -128,6 +128,8 @@ export type FeatureDef =
       draftDeg?: number;
       /** body this feature is subtracted from (cut extrude) */
       cutFrom?: string;
+      /** body this boss is merged into, as one feature */
+      joinTo?: string;
     }
   | {
       type: "revolve";

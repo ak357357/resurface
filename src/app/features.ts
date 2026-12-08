@@ -14,6 +14,7 @@ import { lazy } from "./lazy";
 export function featureDependencies(f: FeatureDef): string[] {
   switch (f.type) {
     case "extrude":
+      return [f.sketchId, f.cutFrom, f.joinTo].filter((id): id is string => !!id);
     case "revolve":
       return f.cutFrom ? [f.sketchId, f.cutFrom] : [f.sketchId];
     case "sweep":
@@ -40,6 +41,16 @@ export async function applyCut(app: App, k: KernelClient, cutFrom: string | unde
   if (!cutFrom) return tool;
   try {
     return await k.boolean("cut", await app.features.ensureShape(cutFrom), tool, { simplify: true });
+  } finally {
+    void k.release(tool);
+  }
+}
+
+/** Merge a freshly built boss into the target body. */
+export async function applyJoin(app: App, k: KernelClient, joinTo: string | undefined, tool: number): Promise<number> {
+  if (!joinTo) return tool;
+  try {
+    return await k.boolean("union", await app.features.ensureShape(joinTo), tool, { simplify: true });
   } finally {
     void k.release(tool);
   }
@@ -156,6 +167,7 @@ export class FeatureEvaluator {
             id = await k.extrudeWire({ frame: sk.frame, wire: openWires[0], distance: f.distance, distance2: f.distance2 });
           } else throw new Error("Sketch has no geometry to extrude");
           id = await applyCut(this.app, k, f.cutFrom, id);
+          id = await applyJoin(this.app, k, f.joinTo, id);
           break;
         }
         case "revolve": {

@@ -57,9 +57,12 @@ export async function autoTreeCommand(app: App): Promise<void> {
           const copies = body(`Circular pattern x${s.pattern.count}`, { type: "pattern", kind: "circular", baseId: tool, count: s.pattern.count, value: 360, axisOrigin: s.pattern.axisOrigin, axisDir: s.pattern.axisDir, axisRef }, [tool]);
           bodyId = body(s.name, { type: "boolean", op: s.op === "cut" ? "cut" : "union", targetId: bodyId, toolId: copies }, [bodyId, copies]);
         } else if (s.op === "cut") bodyId = body(s.name, { ...feature, cutFrom: bodyId } as FeatureDef, [bodyId]);
+        // an extruded boss merges into the body as one feature, as in other CAD programs
+        else if (!bodyId) bodyId = body(s.name, feature);
+        else if (feature.type === "extrude") bodyId = body(s.name, { ...feature, joinTo: bodyId }, [bodyId]);
         else {
           const boss = body(s.name, feature);
-          bodyId = bodyId ? body("Combine", { type: "boolean", op: "union", targetId: bodyId, toolId: boss }, [bodyId, boss]) : boss;
+          bodyId = body("Combine", { type: "boolean", op: "union", targetId: bodyId, toolId: boss }, [bodyId, boss]);
         }
       }
     });

@@ -143,6 +143,7 @@ Built-in samples (*File → Samples*):
    where the cross-section changes with height, the level is split into thinner ones.
 3. Repeating teeth and equally spaced equal holes become one cut with a **circular pattern**.
 4. Other holes, key slots and pockets are added as cuts. Each step gets its reference plane.
+5. Each extruded boss merges into the body as one feature; there are no separate combine steps.
 
 The result is listed under **Design steps** in the model tree, and a message gives the volume
 difference from the scan. Check the shape with *Analyze → Deviation*.
@@ -157,11 +158,11 @@ Limits:
 - Parts without clear flat faces, and organic shapes, are not supported.
 - Some fillets near gear teeth are replaced by straight chords.
 - Curved faces on extruded parts show as small steps. On a motorcycle triple clamp scan (Artec 3D
-  sample) the tree had about 200 lines and took about 4 minutes; 80% of sampled scan points lay
+  sample) the tree had about 170 lines and took about 4 minutes; 80% of sampled scan points lay
   within 0.2 mm and 97% within 0.5 mm (largest gap about 1.2 mm). For the exact shape without
   editable features, use *Freeform → Autosurface* (patch density about 4000).
 - Long shafts with faces stacked along their length (crankshafts) are built level by level. On a
-  900 mm six-throw crankshaft scan (Artec 3D sample) the tree had about 340 lines and took about
+  900 mm six-throw crankshaft scan (Artec 3D sample) the tree had about 260 lines and took about
   3.5 minutes; 61% of sampled scan points lay within 0.5 mm and 84% within 1 mm (largest gap about
   7 mm). Fillets, helical gear teeth and most oil holes are not modelled as features.
 - Threads are not modelled; add them in your CAD program.
