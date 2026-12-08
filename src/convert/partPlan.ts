@@ -3,7 +3,8 @@
  * short feature tree: one revolve or a few extrudes, then cuts, with circular patterns.
  */
 import type { Frame, MeshData, Vec2, Vec3 } from "../core/types";
-import { add, cross, dot, scale, sub } from "../core/vec";
+import { add, cross, dot, normalize, scale, sub } from "../core/vec";
+import { fitCircle2D } from "../fit/fit2d";
 import { sectionMesh } from "../mesh/section";
 import { autoSketch, circleThrough } from "../sketch/fit2d";
 import { densify, type Chain } from "../sketch/halfProfile";
@@ -188,7 +189,7 @@ function outlineSketch(chains: Chain[], spacing: number, tolerance: number): Ske
  * Replace arcs of the half profile that reach into the tooth zone by chords. The tooth cut fails
  * silently in the kernel when it has to cross the doughnut-shaped faces those arcs revolve into.
  */
-function straightenBeyond(sketch: Sketch, radius: number): Sketch {
+function straighten(sketch: Sketch, chord: (arc: [Vec2, Vec2, Vec2], radius: number) => boolean): Sketch {
   const out = createSketch();
   ensureOrigin(out);
   const at = (p: Vec2) => findNearest(out, p, 1e-3, { pointsOnly: true })?.id ?? addPoint(out, p);
@@ -197,16 +198,14 @@ function straightenBeyond(sketch: Sketch, radius: number): Sketch {
     for (const s of loop) {
       if (s.type === "line") line(s.a, s.b);
       else if (s.type === "arc") {
-        if (Math.max(s.start[0], s.mid[0], s.end[0]) > radius) {
+        const c = circleThrough(s.start, s.mid, s.end);
+        if (!c) line(s.start, s.end);
+        else if (chord([s.start, s.mid, s.end], Math.hypot(c[0] - s.start[0], c[1] - s.start[1]))) {
           line(s.start, s.mid);
           line(s.mid, s.end);
         } else {
-          const c = circleThrough(s.start, s.mid, s.end);
-          if (!c) line(s.start, s.end);
-          else {
             const ccw = (s.mid[0] - s.start[0]) * (s.end[1] - s.start[1]) - (s.mid[1] - s.start[1]) * (s.end[0] - s.start[0]) > 0;
             addArc(out, addPoint(out, c), at(ccw ? s.start : s.end), at(ccw ? s.end : s.start));
-          }
         }
       } else return sketch; // a full circle or spline: leave the profile alone
     }
@@ -284,6 +283,149 @@ export function findTeeth(outline: Chain, center: Vec2, spacing: number): { coun
 const area = (pts: Vec2[]) => Math.abs(pts.reduce((s, p, i) => s + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0) / 2);
 const middle = (pts: Vec2[]): Vec2 => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
 
+interface Slice {
+  h: number;
+  loops: Vec2[][];
+  depths: number[];
+}
+
+const contains = (loop: Vec2[], p: Vec2) => {
+  let hit = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i], b = loop[j];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < a[0] + ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1])) hit = !hit;
+  }
+  return hit;
+};
+
+function sliceAt(mesh: MeshData, plan: FeaturePlan, h: number): Slice {
+  const origin = scale(plan.frame.zAxis, h);
+  const loops = sectionMesh(mesh, { kind: "plane", origin, normal: plan.frame.zAxis })
+    .filter((pl) => pl.closed && pl.points.length >= 8)
+    .map((pl) => pl.points.map((p): Vec2 => [dot(sub(p, origin), plan.frame.xAxis), dot(sub(p, origin), plan.frame.yAxis)]));
+  return { h, loops, depths: loops.map((l, i) => loops.filter((o, j) => j !== i && contains(o, l[0])).length) };
+}
+
+/** Evenly spaced cross-sections along the axis: features need not sit in the middle of a level. */
+function slices(mesh: MeshData, plan: FeaturePlan): { list: Slice[]; step: number } {
+  const from = plan.levels[0].from, length = plan.levels[plan.levels.length - 1].to - from;
+  const n = Math.max(20, Math.min(320, Math.ceil(length / 0.4)));
+  const step = length / n;
+  return { list: Array.from({ length: n }, (_, i) => sliceAt(mesh, plan, from + (i + 0.5) * step)), step };
+}
+
+const outerLoop = (s: Slice): Vec2[] | undefined => s.loops.filter((_, i) => s.depths[i] === 0).sort((a, b) => area(b) - area(a))[0];
+
+/** The line through the centres of the round outlines (a turned axis). */
+function measureAxis(list: Slice[], plan: FeaturePlan, spacing: number): { dir: Vec3; point: Vec3; tilted: boolean } | null {
+  const found: [number, number, number][] = [];
+  for (const s of list) {
+    const loop = outerLoop(s);
+    if (!loop) continue;
+    const pts = densify({ points: loop, closed: true }, spacing * 2);
+    const fit = fitCircle2D(pts);
+    if (pts.every((p) => Math.abs(Math.hypot(p[0] - fit.center[0], p[1] - fit.center[1]) - fit.radius) < Math.max(0.2, 0.015 * fit.radius))) found.push([s.h, fit.center[0], fit.center[1]]);
+  }
+  const length = list[list.length - 1].h - list[0].h;
+  if (found.length < 10 || found[found.length - 1][0] - found[0][0] < 0.3 * length) return null;
+  let w = found.map(() => 1), sx = 0, sy = 0, mean = [0, 0, 0];
+  for (let pass = 0; pass < 8; pass++) {
+    const total = w.reduce((a, b) => a + b, 0);
+    mean = [0, 1, 2].map((c) => found.reduce((m, p, i) => m + w[i] * p[c], 0) / total);
+    const den = found.reduce((m, p, i) => m + w[i] * (p[0] - mean[0]) ** 2, 0) || 1;
+    [sx, sy] = [1, 2].map((c) => found.reduce((m, p, i) => m + w[i] * (p[0] - mean[0]) * (p[c] - mean[c]), 0) / den);
+    w = found.map((p) => 1 / (1 + (Math.hypot(p[1] - mean[1] - sx * (p[0] - mean[0]), p[2] - mean[2] - sy * (p[0] - mean[0])) / 0.15) ** 2));
+  }
+  const tilt = Math.hypot(sx, sy);
+  if (tilt > 0.05) return null;
+  const { xAxis, yAxis, zAxis } = plan.frame;
+  const point = add(add(scale(xAxis, mean[1]), scale(yAxis, mean[2])), scale(zAxis, mean[0]));
+  return { dir: normalize(add(zAxis, add(scale(xAxis, sx), scale(yAxis, sy)))), point, tilted: tilt > 5e-4 };
+}
+
+/** Runs of consecutive sections that show the same feature. */
+function runs<T>(items: { index: number; value: T }[], same: (a: T, b: T) => boolean): { first: number; last: number; values: T[] }[] {
+  const out: { first: number; last: number; values: T[] }[] = [];
+  for (const { index, value } of items) {
+    const run = out.find((r) => index - r.last <= 2 && index > r.last && same(r.values[r.values.length - 1], value));
+    if (run) {
+      run.last = index;
+      run.values.push(value);
+    } else out.push({ first: index, last: index, values: [value] });
+  }
+  return out;
+}
+
+const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
+
+/** Ends of a run, moved onto the flat face next to them if there is one. */
+function ends(plan: FeaturePlan, list: Slice[], step: number, first: number, last: number): [number, number] {
+  const faces = [plan.levels[0].from, ...plan.levels.map((l) => l.to)];
+  const snap = (h: number) => faces.find((f) => Math.abs(f - h) < 1.5 * step) ?? h;
+  return [snap(list[first].h - step / 2), snap(list[last].h + step / 2)];
+}
+
+/** Round holes off the axis, followed from section to section. */
+function scanHoles(plan: FeaturePlan, list: Slice[], step: number, center: Vec2, spacing: number): PlanHole[] {
+  type Found = { center: Vec2; radius: number };
+  const items: { index: number; value: Found }[] = [];
+  list.forEach((s, index) =>
+    s.loops.forEach((loop, i) => {
+      if (s.depths[i] % 2 !== 1 || s.loops.some((o, j) => j !== i && contains(loop, o[0]))) return;
+      const pts = densify({ points: loop, closed: true }, spacing);
+      const fit = fitCircle2D(pts);
+      if (fit.radius < 1.5 || Math.hypot(fit.center[0] - center[0], fit.center[1] - center[1]) < Math.max(1, fit.radius)) return;
+      // scanned holes are ragged, so judge the shape by its area against its fitted circle
+      const filled = area(loop) / (Math.PI * fit.radius ** 2);
+      const off = pts.map((p) => Math.abs(Math.hypot(p[0] - fit.center[0], p[1] - fit.center[1]) - fit.radius)).sort((a, b) => a - b);
+      if (filled > 0.85 && filled < 1.15 && off[Math.floor(off.length * 0.9)] < Math.max(0.8, 0.15 * fit.radius)) items.push({ index, value: { center: fit.center, radius: fit.radius } });
+    }),
+  );
+  const near = (a: Found, b: Found) => Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]) < Math.max(1, 0.3 * a.radius) && Math.abs(a.radius - b.radius) < Math.max(0.6, 0.15 * a.radius);
+  const holes = runs(items, near)
+    .filter((r) => r.values.length >= 2)
+    .map((r) => {
+      const [from, to] = ends(plan, list, step, r.first, r.last);
+      return { center: [median(r.values.map((v) => v.center[0])), median(r.values.map((v) => v.center[1]))] as Vec2, radius: median(r.values.map((v) => v.radius)), from, to };
+    });
+  // holes of one pattern measure slightly differently: give them one size and depth
+  const radial = (h: PlanHole) => Math.hypot(h.center[0] - center[0], h.center[1] - center[1]);
+  const done = new Set<PlanHole>();
+  for (const h of holes) {
+    if (done.has(h)) continue;
+    const set = holes.filter((o) => !done.has(o) && Math.abs(o.radius - h.radius) < Math.max(0.25, 0.04 * h.radius) && Math.abs(radial(o) - radial(h)) < 0.8 && Math.min(o.to, h.to) - Math.max(o.from, h.from) > 0);
+    // a ragged hole is seen over only part of its depth: take the full range of the set
+    const radius = median(set.map((o) => o.radius)), from = Math.min(...set.map((o) => o.from)), to = Math.max(...set.map((o) => o.to));
+    set.forEach((o) => {
+      done.add(o);
+      Object.assign(o, { radius, from, to });
+    });
+  }
+  return holes;
+}
+
+/** Zones of repeating teeth along the axis. */
+function scanTeeth(plan: FeaturePlan, list: Slice[], step: number, center: Vec2, spacing: number) {
+  const items = list.flatMap((s, index) => {
+    const loop = outerLoop(s);
+    if (!loop) return [];
+    const fit = fitCircle2D(densify({ points: loop, closed: true }, spacing));
+    const own = Math.hypot(fit.center[0] - center[0], fit.center[1] - center[1]) < 1.5 ? fit.center : center;
+    const teeth = findTeeth({ points: loop, closed: true }, own, spacing);
+    return teeth ? [{ index, value: { ...teeth, center: own } }] : [];
+  });
+  return runs(items, (a, b) => a.count === b.count && Math.abs(a.tip - b.tip) < Math.max(0.5, 0.02 * a.tip))
+    .filter((r) => r.values.length >= 2)
+    .map((r) => {
+      const [from, to] = ends(plan, list, step, r.first, r.last);
+      const teeth = r.values[r.values.length >> 1];
+      const root = Math.min(...teeth.gap.points.map((p) => Math.hypot(p[0] - teeth.center[0], p[1] - teeth.center[1])));
+      // run past an end only where nothing outside the tooth root is in the way
+      const clear = (i: number) => !list[i] || (outerLoop(list[i]) ?? []).every((p) => Math.hypot(p[0] - center[0], p[1] - center[1]) < root);
+      return { ...teeth, root, from: from - (clear(r.first - 2) ? 0.5 : 0), to: to + (clear(r.last + 2) ? 0.5 : 0) };
+    });
+}
+
 /** How far a cut may run past an end: only where the scan has no material there. */
 type Overshoot = (points: Vec2[], height: number) => number;
 
@@ -326,11 +468,15 @@ function holeSteps(plan: FeaturePlan, holes: PlanHole[], over: Overshoot, axisAt
       if (!left.has(h) || radial(h) < 1) continue;
       const set = holes.filter((o) => left.has(o) && Math.abs(o.radius - h.radius) < 0.2 && Math.abs(o.from - h.from) < 0.1 && Math.abs(o.to - h.to) < 0.1 && Math.abs(radial(o) - radial(h)) < 0.3);
       if (set.length < 3) continue;
-      const angles = set.map((o) => Math.atan2(o.center[1] - center[1], o.center[0] - center[0])).sort((a, b) => a - b);
-      const step = (2 * Math.PI) / set.length;
-      if (!angles.every((a, i) => Math.abs(((angles[(i + 1) % set.length] - a + 2 * Math.PI) % (2 * Math.PI)) - step) < 0.03)) continue;
+      const angles = set.map((o) => Math.atan2(o.center[1] - center[1], o.center[0] - center[0]));
+      // the smallest equal spacing that every found hole sits on, with at most a third of them unseen
+      const count = [3, 4, 5, 6, 8, 9, 10, 12, 16].find((n) => {
+        const pitch = (2 * Math.PI) / n;
+        return set.length <= n && 3 * set.length >= 2 * n && angles.every((a) => Math.abs((a - angles[0]) / pitch - Math.round((a - angles[0]) / pitch)) * pitch < 0.04);
+      });
+      if (!count) continue;
       set.forEach((o) => left.delete(o));
-      cut(`Cut hole D${(2 * h.radius).toFixed(2)}, pattern x${set.length}`, [h], { count: set.length, axisOrigin: axisAt(h.from), axisDir: plan.frame.zAxis });
+      cut(`Cut hole D${(2 * h.radius).toFixed(2)}, pattern x${count}`, [h], { count, axisOrigin: axisAt(h.from), axisDir: plan.frame.zAxis });
     }
   }
   for (const group of holeGroups({ ...plan, holes: [...left] })) cut(`Cut ${group.length} hole${group.length > 1 ? "s" : ""}`, group);
@@ -352,14 +498,24 @@ function extrudeSteps(plan: FeaturePlan, spacing: number, over: Overshoot): Tree
 }
 
 export function planPart(input: MeshData): PartPlan {
-  const plan = planFeatures(input);
+  let plan = planFeatures(input);
   const spacing = planSpacing(plan);
   const tolerance = defaultTolerance(input);
   const { mesh } = cleanMesh(input, tolerance * 0.1);
-  const { center, score } = findAxis(mesh, plan);
-  const over = overshootFor(mesh, plan);
-  const extrude = (): PartPlan => ({ type: "extrude", teeth: 0, steps: extrudeSteps(plan, spacing, over), meshVolume: plan.meshVolume });
+  let { center, score } = findAxis(mesh, plan);
+  const extrude = (): PartPlan => ({ type: "extrude", teeth: 0, steps: extrudeSteps(plan, spacing, overshootFor(mesh, plan)), meshVolume: plan.meshVolume });
   if (score < 0.4) return extrude();
+  let { list, step } = slices(mesh, plan);
+  const measured = measureAxis(list, plan, spacing);
+  if (measured) {
+    if (measured.tilted) {
+      plan = planFeatures(input, measured.dir);
+      ({ score } = findAxis(mesh, plan));
+      ({ list, step } = slices(mesh, plan));
+    }
+    center = [dot(measured.point, plan.frame.xAxis), dot(measured.point, plan.frame.yAxis)];
+  }
+  const over = overshootFor(mesh, plan);
 
   const { zAxis } = plan.frame;
   const axisAt = (h: number): Vec3 => add(add(scale(plan.frame.xAxis, center[0]), scale(plan.frame.yAxis, center[1])), scale(zAxis, h));
@@ -380,49 +536,41 @@ export function planPart(input: MeshData): PartPlan {
     feature: { type: "revolve", axisOrigin: axisAt(0), axisDir: zAxis },
   }];
 
-  // outline of each level: teeth, or flats that the revolve cannot make
-  const outers = plan.levels.map((l) => {
-    const top = l.loops.filter((_, i) => l.depths[i] === 0);
-    const loop = top.sort((a, b) => area(b.points) - area(a.points))[0];
-    return loop ? { level: l, loop, teeth: findTeeth(loop, center, spacing) } : null;
-  });
-  const toothed = outers.flatMap((o) => (o?.teeth ? [{ ...o, teeth: o.teeth }] : []));
-  let teeth = 0;
-  if (toothed.length) {
-    const main = toothed.sort((a, b) => b.level.to - b.level.from - (a.level.to - a.level.from))[0];
-    const same = toothed.filter((o) => o.teeth.count === main.teeth.count);
-    let from = Math.min(...same.map((o) => o.level.from)), to = Math.max(...same.map((o) => o.level.to));
-    // a tool face level with a face of the blank makes the cut fail: overshoot where nothing is in the way
-    const root = Math.min(...main.teeth.gap.points.map(radius));
-    const clear = (h: number) => outers.every((o) => !o || h <= o.level.from || h >= o.level.to || o.loop.points.every((p) => radius(p) < root));
-    if (clear(from - 0.5)) from -= 0.5;
-    if (clear(to + 0.5)) to += 0.5;
-    steps[0].sketch = straightenBeyond(steps[0].sketch, root - 0.5);
-    teeth = main.teeth.count;
+  // repeating teeth anywhere along the axis (gears, splines, tone rings)
+  const zones = scanTeeth(plan, list, step, center, spacing);
+  for (const z of zones)
     steps.push({
       op: "cut",
-      name: `Cut tooth gap, pattern x${teeth}`,
-      frame: frameAt(plan, from),
-      sketch: outlineSketch([main.teeth.gap], spacing, 0.08),
-      feature: { type: "extrude", distance: to - from },
-      pattern: { count: teeth, axisOrigin: axisAt(from), axisDir: zAxis },
+      name: `Cut tooth gap, pattern x${z.count}`,
+      frame: frameAt(plan, z.from),
+      sketch: outlineSketch([z.gap], spacing, 0.08),
+      feature: { type: "extrude", distance: z.to - z.from },
+      pattern: { count: z.count, axisOrigin: add(axisAt(z.from), add(scale(plan.frame.xAxis, z.center[0] - center[0]), scale(plan.frame.yAxis, z.center[1] - center[1]))), axisDir: zAxis },
     });
-  } else
-    for (const o of outers) {
-      if (!o) continue;
-      const radii = o.loop.points.map(radius);
-      const lo = radii.reduce((a, b) => Math.min(a, b), Infinity), hi = radii.reduce((a, b) => Math.max(a, b), 0);
-      if (hi - lo < Math.max(0.4, hi * 0.02)) continue;
-      const sketch = outlineSketch([o.loop], spacing, 0.1);
-      addCircle(sketch, addPoint(sketch, center), hi + 1);
-      steps.push({ op: "cut", name: "Trim outline", frame: frameAt(plan, o.level.from), sketch, feature: { type: "extrude", distance: o.level.to - o.level.from } });
-    }
+  // a nearly straight arc becomes a line; arcs in a tooth zone become chords
+  const size = Math.max(2 * rMax, zMax - zMin);
+  steps[0].sketch = straighten(steps[0].sketch, (arc, radiusOfArc) =>
+    radiusOfArc > size || zones.some((z) => arc.some((p) => p[0] > z.root - 0.5) && Math.max(...arc.map((p) => p[1])) > z.from - 1 && Math.min(...arc.map((p) => p[1])) < z.to + 1),
+  );
+
+  // flats the revolve cannot make: only where the outline stays the same through the whole level
+  for (const l of plan.levels) {
+    if (zones.some((z) => z.from < l.to - 0.5 && z.to > l.from + 0.5)) continue;
+    const found = [0.2, 0.5, 0.8].map((f) => outerLoop(sliceAt(mesh, plan, l.from + f * (l.to - l.from))));
+    if (!found.every((loop): loop is Vec2[] => !!loop)) continue;
+    const [, mid] = found;
+    const reach = found.map((loop) => loop.reduce((m, p) => Math.max(m, radius(p)), 0));
+    const low = mid.reduce((m, p) => Math.min(m, radius(p)), Infinity);
+    const constant = found.every((loop, i) => Math.abs(area(loop) / area(mid) - 1) < 0.02 && Math.abs(reach[i] - reach[1]) < 0.5);
+    if (!constant || reach[1] - low < Math.max(1, reach[1] * 0.06)) continue;
+    const sketch = outlineSketch([{ points: mid, closed: true }], spacing, 0.1);
+    addCircle(sketch, addPoint(sketch, center), reach[1] + 1);
+    steps.push({ op: "cut", name: "Trim outline", frame: frameAt(plan, l.from), sketch, feature: { type: "extrude", distance: l.to - l.from } });
+  }
 
   // holes and non-round pockets that do not turn about the axis
   const concentric = (p: Vec2) => radius(p) < 1;
-  const round = plan.holes.filter((h) => !concentric(h.center));
-  for (const l of plan.levels) for (const c of l.circles) if (c.bore && !concentric(c.center)) round.push({ ...c, from: l.from, to: l.to });
-  steps.push(...holeSteps(plan, round, over, axisAt, center));
+  steps.push(...holeSteps(plan, scanHoles(plan, list, step, center, spacing), over, axisAt, center));
 
   const pockets: { loop: Chain; from: number; to: number; height: number }[] = [];
   for (const l of plan.levels) {
@@ -453,7 +601,7 @@ export function planPart(input: MeshData): PartPlan {
   return {
     type: steps.length === 1 && score > 0.85 ? "revolve" : "mixed",
     axis: { origin: axisAt(0), dir: zAxis, length: zMax - zMin },
-    teeth,
+    teeth: zones.reduce((m, z) => Math.max(m, z.count), 0),
     steps,
     meshVolume: plan.meshVolume,
   };

@@ -146,7 +146,8 @@ function roundLoop(loop: Chain, spacing: number): { center: Vec2; radius: number
   return round ? { center: fit.center, radius: fit.radius } : null;
 }
 
-export function planFeatures(input: MeshData): FeaturePlan {
+/** `axis` fixes the extrude/revolve direction when the caller has measured it more exactly. */
+export function planFeatures(input: MeshData, axis?: Vec3): FeaturePlan {
   const tolerance = defaultTolerance(input);
   const { mesh } = cleanMesh(input, tolerance * 0.1);
   const P = mesh.positions, I = mesh.indices;
@@ -156,7 +157,7 @@ export function planFeatures(input: MeshData): FeaturePlan {
   const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
   const f = faces(mesh);
 
-  const options = faceDirections(f).map((d) => {
+  const options = (axis ? [axis] : faceDirections(f)).map((d) => {
     // point the direction along +X/+Y/+Z so sketches sit predictably
     const major = [0, 1, 2].reduce((a, b) => (Math.abs(d[b]) > Math.abs(d[a]) ? b : a), 0);
     const normal = d[major] < 0 ? scale(d, -1) : d;
