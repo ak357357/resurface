@@ -507,7 +507,10 @@ export function planPart(input: MeshData): PartPlan {
   const tolerance = defaultTolerance(input);
   const { mesh } = cleanMesh(input, tolerance * 0.1);
   let { center, score } = findAxis(mesh, plan);
-  const extrude = (): PartPlan => ({ type: "extrude", teeth: 0, steps: extrudeSteps(plan, spacing, overshootFor(mesh, plan)), meshVolume: plan.meshVolume });
+  const extrude = (): PartPlan => {
+    const detailed = planFeatures(input, plan.frame.zAxis, true);
+    return { type: "extrude", teeth: 0, steps: extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), meshVolume: plan.meshVolume };
+  };
   if (score < 0.4) return extrude();
   let { list, step } = slices(mesh, plan);
   const measured = measureAxis(list, plan, spacing);

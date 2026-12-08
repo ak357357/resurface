@@ -147,7 +147,47 @@ function roundLoop(loop: Chain, spacing: number): { center: Vec2; radius: number
 }
 
 /** `axis` fixes the extrude/revolve direction when the caller has measured it more exactly. */
-export function planFeatures(input: MeshData, axis?: Vec3): FeaturePlan {
+/** Share of the points of one section that lie further than `tol` from the other section. */
+function moved(a: Chain[], b: Chain[], tol: number): number {
+  const cell = 2 * tol, grid = new Map<string, Vec2[]>();
+  for (const loop of b)
+    for (const p of densify(loop, tol)) {
+      const key = `${Math.floor(p[0] / cell)},${Math.floor(p[1] / cell)}`;
+      (grid.get(key) ?? grid.set(key, []).get(key)!).push(p);
+    }
+  let far = 0, total = 0;
+  for (const loop of a)
+    for (const p of densify(loop, tol)) {
+      const i = Math.floor(p[0] / cell), j = Math.floor(p[1] / cell);
+      let near = false;
+      for (let di = -1; di <= 1 && !near; di++)
+        for (let dj = -1; dj <= 1 && !near; dj++) near = !!grid.get(`${i + di},${j + dj}`)?.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1.4 * tol);
+      total++;
+      if (!near) far++;
+    }
+  return total ? far / total : 0;
+}
+
+/** Cut levels in half while their outline changes with height (draft, fillets, side features). */
+function refine(heights: number[], section: (h: number) => Chain[], tol: number, thinnest: number): number[] {
+  const out = [heights[0]];
+  const split = (from: number, to: number) => {
+    if (to - from >= 2 * thinnest && out.length < 48) {
+      const [a, b] = [section(from + 0.15 * (to - from)), section(to - 0.15 * (to - from))];
+      if (Math.max(moved(a, b, tol), moved(b, a, tol)) > 0.04) {
+        split(from, (from + to) / 2);
+        split((from + to) / 2, to);
+        return;
+      }
+    }
+    out.push(to);
+  };
+  for (let i = 0; i + 1 < heights.length; i++) split(heights[i], heights[i + 1]);
+  return out;
+}
+
+/** `detail` follows the shape more closely with thinner levels. */
+export function planFeatures(input: MeshData, axis?: Vec3, detail = false): FeaturePlan {
   const tolerance = defaultTolerance(input);
   const { mesh } = cleanMesh(input, tolerance * 0.1);
   const P = mesh.positions, I = mesh.indices;
@@ -171,9 +211,9 @@ export function planFeatures(input: MeshData, axis?: Vec3): FeaturePlan {
   });
   // the direction that explains most of the surface wins; ties go to the fewest levels
   const best = Math.max(...options.map((o) => o.score));
-  const { normal, heights } = options.filter((o) => o.score > best - 0.02).sort((a, b) => a.heights.length - b.heights.length || b.score - a.score)[0];
+  const { normal, heights: faceHeights } = options.filter((o) => o.score > best - 0.02).sort((a, b) => a.heights.length - b.heights.length || b.score - a.score)[0];
   if (best < 0.3) throw new Error("No clear flat faces: this does not look like a machined part");
-  if (heights.length > 16) throw new Error("Too many levels: this part is not simple enough for an automatic tree");
+  if (faceHeights.length > 16) throw new Error("Too many levels: this part is not simple enough for an automatic tree");
 
   const x = normalize(cross(Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1], normal));
   const frame: Frame = { origin: [0, 0, 0], xAxis: x, yAxis: cross(normal, x), zAxis: normal };
@@ -188,6 +228,8 @@ export function planFeatures(input: MeshData, axis?: Vec3): FeaturePlan {
       closed: pl.closed,
     }));
   };
+
+  const heights = detail ? refine(faceHeights, loopsAt, Math.max(0.3, size * 0.0012), Math.max(0.8, size * 0.004)) : faceHeights;
 
   for (let i = 0; i + 1 < heights.length; i++) {
     const from = heights[i], to = heights[i + 1];

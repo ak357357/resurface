@@ -139,7 +139,8 @@ Built-in samples (*File → Samples*):
 *Model → Auto Tree* turns a scan of a machined part into an editable, numbered feature tree.
 
 1. It decides how the part was made: **revolve**, **extrude** or **mixed**.
-2. Turned bodies become one revolve about a center axis. Other parts become level extrudes.
+2. Turned bodies become one revolve about a center axis. Other parts become level extrudes;
+   where the cross-section changes with height, the level is split into thinner ones.
 3. Repeating teeth and equally spaced equal holes become one cut with a **circular pattern**.
 4. Other holes, key slots and pockets are added as cuts. Each step gets its reference plane.
 
@@ -155,7 +156,12 @@ Limits:
 - Only circular patterns about the center axis are found, not linear patterns.
 - Parts without clear flat faces, and organic shapes, are not supported.
 - Some fillets near gear teeth are replaced by straight chords.
-- It has been tried on two real scans; other test parts were generated from CAD.
+- Curved faces on extruded parts show as small steps. On a motorcycle triple clamp scan (Artec 3D
+  sample) the tree had about 200 lines and took about 4 minutes; 80% of sampled scan points lay
+  within 0.2 mm and 97% within 0.5 mm (largest gap about 1.2 mm). For the exact shape without
+  editable features, use *Freeform → Autosurface* (patch density about 4000).
+- Threads are not modelled; add them in your CAD program.
+- It has been tried on three real scans; other test parts were generated from CAD.
 - Assemblies and jointed parts are rebuilt as one solid about one axis. On a 630 mm CV axle
   scan (Artec 3D sample) the plain shaft matched within about 0.2 mm, but only about half of
   all scan points did; the joints, boots and flange recesses differ by several millimetres in places.
