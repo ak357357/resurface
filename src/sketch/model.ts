@@ -237,6 +237,16 @@ function posOf(s: Sketch, r: PointRef): Vec2 {
   return [p.x, p.y];
 }
 
+/** Reserved id of the sketch origin: a fixed point at (0, 0) that draw, snap and dimension can use. */
+export const ORIGIN_ID = "origin";
+
+/** Make sure the sketch has its origin point. */
+export function ensureOrigin(s: Sketch): void {
+  const p = getPoint(s, ORIGIN_ID);
+  if (p) Object.assign(p, { x: 0, y: 0, fixed: true });
+  else addPoint(s, [0, 0], { id: ORIGIN_ID, fixed: true });
+}
+
 export function addLine(s: Sketch, a: PointRef, b: PointRef, opts: { construction?: boolean; id?: string } = {}): string {
   const p1 = refPoint(s, a);
   const p2 = refPoint(s, b);
@@ -461,13 +471,14 @@ export function deleteEntities(s: Sketch, ids: string[]): void {
   const used = new Set<string>();
   for (const e of s.entities) for (const p of entityPointIds(e)) used.add(p);
   const orphan = new Set<string>();
-  for (const e of victims) for (const p of entityPointIds(e)) if (!used.has(p)) orphan.add(p);
+  for (const e of victims) for (const p of entityPointIds(e)) if (!used.has(p) && p !== ORIGIN_ID) orphan.add(p);
   s.points = s.points.filter((p) => !orphan.has(p.id));
   dropConstraintsReferencing(s, new Set([...del, ...orphan]));
 }
 
 /** Delete a point together with the entities using it (and their orphaned points) and its constraints. */
 export function deletePoint(s: Sketch, id: string): void {
+  if (id === ORIGIN_ID) return;
   const users = s.entities.filter((e) => entityPointIds(e).includes(id)).map((e) => e.id);
   // splines just lose the fit point when they keep at least 2
   const keep: string[] = [];
@@ -492,6 +503,7 @@ export function deletePoint(s: Sketch, id: string): void {
  */
 export function mergePoints(s: Sketch, keep: string, remove: string): void {
   if (keep === remove) return;
+  if (remove === ORIGIN_ID) [keep, remove] = [remove, keep];
   for (const e of s.entities) {
     switch (e.type) {
       case "line":

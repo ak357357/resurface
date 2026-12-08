@@ -18,7 +18,7 @@ import { sectionMesh } from "../mesh/section";
 import {
   addArc, addArc3, addCircle, addConstraint, addLine, addPoint, addRectangle, addSpline, cloneSketch, createSketch, deleteConstraint,
   deleteEntities, deletePoint, entityToSegments, findNearest, getEntity, getPoint, indexSketch, isDimension, measure,
-  validateConstraint, type Constraint, type DimensionConstraint, type Sketch,
+  validateConstraint, type Constraint, type DimensionConstraint, type Sketch, ensureOrigin, mergePoints, ORIGIN_ID,
 } from "../sketch/model";
 import { solveSketch } from "../sketch/solver";
 import { Tool, type ToolPointerEvent } from "./Tool";
@@ -358,6 +358,8 @@ class SketchEditTool extends Tool<SketchEditState> {
   private matSec = lineMaterial({ color: SECTION_COLOR, width: 1.5, depthTest: false });
   private matRubber = lineMaterial({ color: "#ffffff", width: 1.6, dashed: true, dashSize: 2.5, depthTest: false });
   private matConflict = lineMaterial({ color: "#f45d5d", width: 3.2, depthTest: false });
+  private matAxisX = lineMaterial({ color: "#f45d5d", width: 2, depthTest: false });
+  private matAxisY = lineMaterial({ color: "#4cd07d", width: 2, depthTest: false });
   private clipPlane = new THREE.Plane();
   /** points of an in-progress drawing operation (2D) */
   private pending: { pts: Vec2[]; ids: (string | null)[] } = { pts: [], ids: [] };
@@ -387,6 +389,7 @@ class SketchEditTool extends Tool<SketchEditState> {
     });
     const e = this.entity;
     this.sketch = cloneSketch(e.sketch);
+    ensureOrigin(this.sketch);
     this.savedRef = e.sketch;
     this.label = `Sketch — ${e.name}`;
     this.hint = "Draw over the orange section points. Right-drag rotates the view; use “Normal view” to look straight at the sketch plane.";
@@ -421,7 +424,8 @@ class SketchEditTool extends Tool<SketchEditState> {
     for (const s of secs) for (const p of s.points) add(p);
     for (const p of this.sketch.points) add([p.x, p.y]);
     let center: Vec3 = f.origin, radius: number | undefined;
-    if (Number.isFinite(min[0])) {
+    // a sketch holding only the origin has no extent: keep the default zoom
+    if (Number.isFinite(min[0]) && dist2(min, max) > 1e-6) {
       center = frameToWorld(f, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2]);
       radius = Math.max(1, Math.hypot(max[0] - min[0], max[1] - min[1]) * 0.55);
     }
@@ -451,7 +455,7 @@ class SketchEditTool extends Tool<SketchEditState> {
 
   private solve(dragging: boolean, drag?: { pointId: string; target: Vec2 }) {
     if (!this.sketch.constraints.length && !drag) {
-      this.set({ dof: this.sketch.points.length * 2, status: "ok", conflicting: [] });
+      this.set({ dof: this.sketch.points.filter((p) => !p.fixed).length * 2, status: "ok", conflicting: [] });
       return;
     }
     try {
@@ -482,6 +486,7 @@ class SketchEditTool extends Tool<SketchEditState> {
     if (e.sketch !== this.savedRef) {
       // undo/redo changed the sketch underneath us
       this.sketch = cloneSketch(e.sketch);
+      ensureOrigin(this.sketch);
       this.savedRef = e.sketch;
       this.set({ selection: [] });
       this.solve(false);
@@ -493,6 +498,7 @@ class SketchEditTool extends Tool<SketchEditState> {
     const backup = cloneSketch(this.sketch);
     try {
       fn(this.sketch);
+      ensureOrigin(this.sketch);
       if (solve) this.solve(false);
       this.save(label);
     } catch (e) {
@@ -673,10 +679,17 @@ class SketchEditTool extends Tool<SketchEditState> {
       }
       case "rect": {
         this.pending.pts.push(sn.p);
+        this.pending.ids.push(sn.id);
         if (this.pending.pts.length === 2) {
           const [a, b] = this.pending.pts;
           this.edit("Rectangle", (s) => {
-            addRectangle(s, a, b, { construction: this.s.construction });
+            const r = addRectangle(s, a, b, { construction: this.s.construction });
+            // a corner placed on the origin shares the origin point, so the rectangle is anchored to it
+            const corner = r.points.find((id) => {
+              const q = getPoint(s, id)!;
+              return Math.hypot(q.x, q.y) < 1e-9;
+            });
+            if (corner && this.pending.ids.includes(ORIGIN_ID)) mergePoints(s, ORIGIN_ID, corner);
           });
           this.pending = { pts: [], ids: [] };
         }
@@ -1039,6 +1052,7 @@ class SketchEditTool extends Tool<SketchEditState> {
     // points
     const normal: number[] = [], selected: number[] = [], fixed: number[] = [];
     for (const p of s.points) {
+      if (p.id === ORIGIN_ID && !sel.has(p.id)) continue; // drawn with its axes below
       const w = frameToWorld(f, [p.x, p.y]);
       (sel.has(p.id) ? selected : p.fixed ? fixed : normal).push(...w);
     }
@@ -1088,9 +1102,23 @@ class SketchEditTool extends Tool<SketchEditState> {
     return [m[0] + off[0], m[1] + off[1]];
   }
 
+  /** Origin marker with X (red) and Y (green) axes, kept at a constant on-screen size. */
+  private drawOrigin() {
+    const f = this.frame;
+    const len = this.pxSize([0, 0]) * 45;
+    const axis = (to: Vec2, mat: typeof this.matGeom) => {
+      const line = [{ points: [frameToWorld(f, [0, 0]), frameToWorld(f, to)] }];
+      this.dynOverlay.add(fatSegments(polylinesToPairs(line), mat)).renderOrder = 25;
+    };
+    axis([len, 0], this.matAxisX);
+    axis([0, len], this.matAxisY);
+    if (!this.s.selection.includes(ORIGIN_ID)) this.dynOverlay.add(pointSprites(frameToWorld(f, [0, 0]), "#ff5d8f", 10, { depthTest: false })).renderOrder = 26;
+  }
+
   private redrawDynamic() {
     this.dynOverlay.clear();
     const f = this.frame;
+    this.drawOrigin();
     const cur = this.cursor ? this.snap(this.cursor).p : null;
     const segs: { points: Vec3[] }[] = [];
     const P = this.pending.pts;
@@ -1265,7 +1293,7 @@ class SketchEditTool extends Tool<SketchEditState> {
     this.app.sync?.view<SketchView>(this.sketchId)?.setEditing(false);
     this.overlay.dispose();
     this.dynOverlay.dispose();
-    for (const m of [this.matGeom, this.matSel, this.matCons, this.matSec, this.matRubber, this.matConflict]) m.dispose();
+    for (const m of [this.matGeom, this.matSel, this.matCons, this.matSec, this.matRubber, this.matConflict, this.matAxisX, this.matAxisY]) m.dispose();
   }
 }
 
