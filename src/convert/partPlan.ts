@@ -491,7 +491,8 @@ function extrudeSteps(plan: FeaturePlan, spacing: number, over: Overshoot): Tree
   const steps: TreeStep[] = [];
   for (const level of plan.levels) {
     const distance = level.to - level.from, frame = frameAt(plan, level.from);
-    steps.push({ op: "add", name: `Extrude ${distance.toFixed(2)}`, frame, sketch: levelSketch(level, spacing), feature: { type: "extrude", distance } });
+    const round = !level.chains.length && level.circles.length === 1 ? ` (D${(2 * level.circles[0].radius).toFixed(1)})` : "";
+    steps.push({ op: "add", name: `Extrude ${distance.toFixed(2)}${round}`, frame, sketch: levelSketch(level, spacing), feature: { type: "extrude", distance } });
     for (const t of level.tapers) {
       const angle = draftDeg(t.r0, t.r1, distance);
       steps.push({ op: "add", name: `Boss with ${Math.abs(angle).toFixed(1)} deg draft`, frame, sketch: levelSketch({ chains: [], circles: [{ center: t.center, radius: t.r0 }] }, spacing), feature: { type: "extrude", distance, draftDeg: angle } });
@@ -511,7 +512,8 @@ export function planPart(input: MeshData): PartPlan {
     const detailed = planFeatures(input, plan.frame.zAxis, true);
     return { type: "extrude", teeth: 0, steps: extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), meshVolume: plan.meshVolume };
   };
-  if (score < 0.4) return extrude();
+  // many stacked faces with much that does not turn about one axis: a crankshaft, built level by level
+  if (score < (plan.stacked ? 0.6 : 0.4)) return extrude();
   let { list, step } = slices(mesh, plan);
   const measured = measureAxis(list, plan, spacing);
   if (measured) {

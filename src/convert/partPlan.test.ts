@@ -50,6 +50,26 @@ describe("planPart", () => {
     check(k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]])] }, distance: 25 }), "extrude");
   }, 60000);
 
+  it("builds a crankshaft level by level along its axis", () => {
+    let z = 0;
+    let part: number | undefined;
+    const level = (loop: Loop2D, length: number) => {
+      const s = k.extrude({ frame: XY(z), profile: { loops: [loop] }, distance: length });
+      part = part === undefined ? s : k.boolean("union", part, s, { simplify: true });
+      z += length;
+    };
+    for (const side of [1, -1, -1, 1]) {
+      const web = poly([[-20, -20 * side], [20, -20 * side], [20, 40 * side], [-20, 40 * side]]);
+      level(circle(0, 0, 18), 20);
+      level(web, 10);
+      level(circle(0, 22 * side, 14), 20);
+      level(web, 10);
+    }
+    level(circle(0, 0, 18), 20);
+    const plan = check(part!, "extrude");
+    expect(plan.steps.length).toBeGreaterThanOrEqual(17);
+  }, 120000);
+
   it("makes a bolt flange from a revolve and one patterned hole", () => {
     const bolts = [0, 1, 2, 3, 4, 5].map((i) => circle(30 * Math.cos((i * Math.PI) / 3), 30 * Math.sin((i * Math.PI) / 3), 4));
     const disc = k.extrude({ frame: XY(0), profile: { loops: [circle(0, 0, 45), circle(0, 0, 10), ...bolts] }, distance: 10 });

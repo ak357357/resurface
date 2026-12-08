@@ -160,8 +160,12 @@ Limits:
   sample) the tree had about 200 lines and took about 4 minutes; 80% of sampled scan points lay
   within 0.2 mm and 97% within 0.5 mm (largest gap about 1.2 mm). For the exact shape without
   editable features, use *Freeform → Autosurface* (patch density about 4000).
+- Long shafts with faces stacked along their length (crankshafts) are built level by level. On a
+  900 mm six-throw crankshaft scan (Artec 3D sample) the tree had about 340 lines and took about
+  3.5 minutes; 61% of sampled scan points lay within 0.5 mm and 84% within 1 mm (largest gap about
+  7 mm). Fillets, helical gear teeth and most oil holes are not modelled as features.
 - Threads are not modelled; add them in your CAD program.
-- It has been tried on three real scans; other test parts were generated from CAD.
+- It has been tried on four real scans; other test parts were generated from CAD.
 - Assemblies and jointed parts are rebuilt as one solid about one axis. On a 630 mm CV axle
   scan (Artec 3D sample) the plain shaft matched within about 0.2 mm, but only about half of
   all scan points did; the joints, boots and flange recesses differ by several millimetres in places.

@@ -37,6 +37,8 @@ export interface FeaturePlan {
   levels: PlanLevel[];
   holes: PlanHole[];
   meshVolume: number;
+  /** more faces along the axis than a simple part has */
+  stacked?: boolean;
 }
 
 const inside = (p: Vec2, poly: Vec2[]) => {
@@ -169,10 +171,10 @@ function moved(a: Chain[], b: Chain[], tol: number): number {
 }
 
 /** Cut levels in half while their outline changes with height (draft, fillets, side features). */
-function refine(heights: number[], section: (h: number) => Chain[], tol: number, thinnest: number): number[] {
+function refine(heights: number[], section: (h: number) => Chain[], tol: number, thinnest: number, limit: number): number[] {
   const out = [heights[0]];
   const split = (from: number, to: number) => {
-    if (to - from >= 2 * thinnest && out.length < 48) {
+    if (to - from >= 2 * thinnest && out.length < limit) {
       const [a, b] = [section(from + 0.15 * (to - from)), section(to - 0.15 * (to - from))];
       if (Math.max(moved(a, b, tol), moved(b, a, tol)) > 0.04) {
         split(from, (from + to) / 2);
@@ -213,10 +215,21 @@ export function planFeatures(input: MeshData, axis?: Vec3, detail = false): Feat
   const best = Math.max(...options.map((o) => o.score));
   const { normal, heights: faceHeights } = options.filter((o) => o.score > best - 0.02).sort((a, b) => a.heights.length - b.heights.length || b.score - a.score)[0];
   if (best < 0.3) throw new Error("No clear flat faces: this does not look like a machined part");
-  if (faceHeights.length > 16) throw new Error("Too many levels: this part is not simple enough for an automatic tree");
 
   const x = normalize(cross(Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1], normal));
   const frame: Frame = { origin: [0, 0, 0], xAxis: x, yAxis: cross(normal, x), zAxis: normal };
+  // a long shaft (crankshaft, camshaft) has many faces stacked along its length and may have more levels
+  const span = (d: Vec3) => {
+    let min = Infinity, max = -Infinity;
+    for (const v of verts) {
+      const h = dot(v, d);
+      min = Math.min(min, h);
+      max = Math.max(max, h);
+    }
+    return max - min;
+  };
+  const long = span(normal) > 2.5 * Math.max(span(frame.xAxis), span(frame.yAxis));
+  if (faceHeights.length > (long ? 48 : 16)) throw new Error("Too many levels: this part is not simple enough for an automatic tree");
   const spacing = Math.max(0.05, size / 600);
   const levels: PlanLevel[] = [];
   const holes: PlanHole[] = [];
@@ -229,7 +242,7 @@ export function planFeatures(input: MeshData, axis?: Vec3, detail = false): Feat
     }));
   };
 
-  const heights = detail ? refine(faceHeights, loopsAt, Math.max(0.3, size * 0.0012), Math.max(0.8, size * 0.004)) : faceHeights;
+  const heights = detail ? refine(faceHeights, loopsAt, Math.max(0.3, size * 0.0012), Math.max(0.8, size * 0.004), long ? 96 : 48) : faceHeights;
 
   for (let i = 0; i + 1 < heights.length; i++) {
     const from = heights[i], to = heights[i + 1];
@@ -279,7 +292,7 @@ export function planFeatures(input: MeshData, axis?: Vec3, detail = false): Feat
 
   let vol = 0;
   for (let t = 0; t < I.length; t += 3) vol += dot(verts[I[t]], cross(verts[I[t + 1]], verts[I[t + 2]]));
-  return { frame, levels, holes, meshVolume: Math.abs(vol / 6) };
+  return { frame, levels, holes, meshVolume: Math.abs(vol / 6), stacked: faceHeights.length > 16 };
 }
 
 /** The sketch frame of the plan, moved to height h. */
