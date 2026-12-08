@@ -3,7 +3,9 @@
  * shape; re-evaluation releases the previous one. Bodies can depend on sketches and on other
  * bodies (booleans, fillets, mirror).
  */
-import type { BodyEntity, FeatureDef, SketchEntity } from "../core/entities";
+import type { BodyEntity, FeatureDef, Sketch3DEntity, SketchEntity } from "../core/entities";
+import type { Frame, Profile2D } from "../core/types";
+import { cross, normalize, sub } from "../core/vec";
 import type { KernelClient } from "../cad/KernelClient";
 import type { BodyTessellation } from "../viewer/views";
 import type { App } from "./App";
@@ -13,7 +15,11 @@ export function featureDependencies(f: FeatureDef): string[] {
   switch (f.type) {
     case "extrude":
     case "revolve":
-      return [f.sketchId];
+      return f.cutFrom ? [f.sketchId, f.cutFrom] : [f.sketchId];
+    case "sweep":
+      return [f.pathId, f.sketchId, f.cutFrom].filter((id): id is string => !!id);
+    case "pattern":
+      return [f.baseId];
     case "loft":
       return f.sketchIds;
     case "boolean":
@@ -25,6 +31,49 @@ export function featureDependencies(f: FeatureDef): string[] {
     default:
       return [];
   }
+}
+
+/** Subtract a freshly built tool shape from the target body (cut extrude / revolve / sweep). */
+export async function applyCut(app: App, k: KernelClient, cutFrom: string | undefined, tool: number): Promise<number> {
+  if (!cutFrom) return tool;
+  try {
+    return await k.boolean("cut", await app.features.ensureShape(cutFrom), tool, { simplify: true });
+  } finally {
+    void k.release(tool);
+  }
+}
+
+export async function buildSweep(app: App, k: KernelClient, f: Extract<FeatureDef, { type: "sweep" }>): Promise<number> {
+  const path = app.doc.get<Sketch3DEntity>(f.pathId);
+  const curve = path?.curves[f.curve];
+  if (!curve) throw new Error("The path curve used by this sweep was deleted");
+  let frame: Frame;
+  let profile: Profile2D;
+  if (f.sketchId) {
+    const sk = app.doc.get<SketchEntity>(f.sketchId);
+    if (!sk) throw new Error("The profile sketch was deleted");
+    const { extractProfiles } = await lazy<typeof import("../sketch/profiles")>("../sketch/profiles.ts");
+    frame = sk.frame;
+    profile = extractProfiles(sk.sketch).profile;
+    if (!profile.loops.length) throw new Error("The profile sketch needs a closed loop");
+  } else {
+    if (!(f.diameter > 0)) throw new Error("Diameter must be positive");
+    const [p0, p1] = curve.points;
+    const z = normalize(sub(p1, p0));
+    const x = normalize(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z));
+    frame = { origin: p0, xAxis: x, yAxis: cross(z, x), zAxis: z };
+    profile = { loops: [[{ type: "circle", center: [0, 0], radius: f.diameter / 2 }]] };
+  }
+  const points = curve.closed ? [...curve.points, curve.points[0]] : curve.points;
+  const tool = await k.sweep({ frame, profile, path: { points }, frenet: path!.helix });
+  return applyCut(app, k, f.cutFrom, tool);
+}
+
+export async function buildPattern(app: App, k: KernelClient, f: Extract<FeatureDef, { type: "pattern" }>): Promise<number> {
+  const base = await app.features.ensureShape(f.baseId);
+  return f.kind === "linear"
+    ? k.linearPattern(base, f.axisDir, f.count, f.value, { fuse: true })
+    : k.circularPattern(base, f.axisOrigin, f.axisDir, f.count, f.value, { fuse: true });
 }
 
 export class FeatureEvaluator {
@@ -76,6 +125,7 @@ export class FeatureEvaluator {
           } else if (openWires.length) {
             id = await k.extrudeWire({ frame: sk.frame, wire: openWires[0], distance: f.distance, distance2: f.distance2 });
           } else throw new Error("Sketch has no geometry to extrude");
+          id = await applyCut(this.app, k, f.cutFrom, id);
           break;
         }
         case "revolve": {
@@ -86,8 +136,15 @@ export class FeatureEvaluator {
           } else if (openWires.length) {
             id = await k.revolve({ frame: sk.frame, wire: openWires[0], axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: false });
           } else throw new Error("Sketch has no geometry to revolve");
+          id = await applyCut(this.app, k, f.cutFrom, id);
           break;
         }
+        case "sweep":
+          id = await buildSweep(this.app, k, f);
+          break;
+        case "pattern":
+          id = await buildPattern(this.app, k, f);
+          break;
         case "fitSurface":
           id = await k.bsplineSurfaceFace({ surface: f.surface });
           break;

@@ -162,7 +162,13 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "primitiveBody":
       case "boolean":
       case "fillet":
-      case "mirror": {
+      case "mirror":
+      case "sweep":
+      case "helix":
+      case "cutExtrude":
+      case "cutRevolve":
+      case "linearPattern":
+      case "circularPattern": {
         const m = await import("./modelTools");
         return m.startModelTool(app, id);
       }
@@ -217,6 +223,7 @@ export async function editEntity(app: App, id: string): Promise<void> {
     return m.editBody(app, id);
   }
   if (e.kind === "sketch3d") {
+    if (e.helix) return void app.toast("info", "To change a helix, delete it and create a new one");
     const m = await import("./sketch3dTool");
     return m.startSketch3D(app, id);
   }

@@ -6,7 +6,9 @@
 import * as THREE from "three";
 import type { App } from "../app/App";
 import { newId } from "../core/document";
-import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, SketchEntity } from "../core/entities";
+import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, Sketch3DEntity, SketchEntity } from "../core/entities";
+import { applyCut, buildPattern, buildSweep } from "../app/features";
+import { helixPoints } from "../cad/helix";
 import type { Frame, Vec3 } from "../core/types";
 import { frameToWorld, normalize } from "../core/vec";
 import { Tool, type ToolClass, type ToolPointerEvent } from "./Tool";
@@ -169,11 +171,18 @@ abstract class FeatureTool<S extends object> extends Tool<S> {
       this.app.toast("error", "Complete the inputs first");
       return false;
     }
+    const consumes =
+      f.type === "boolean" ? [f.targetId, f.toolId]
+      : f.type === "fillet" || f.type === "chamfer" || f.type === "pattern" ? [f.baseId]
+      : (f.type === "extrude" || f.type === "revolve" || f.type === "sweep") && f.cutFrom ? [f.cutFrom]
+      : undefined;
     if (this.editId) {
-      this.app.doc.transact(`Edit ${this.baseName()}`, () => this.app.doc.update<BodyEntity>(this.editId!, { feature: f }));
+      this.app.doc.transact(`Edit ${this.baseName()}`, () => {
+        for (const id of consumes ?? []) if (this.app.doc.get(id)?.visible) this.app.doc.update(id, { visible: false });
+        this.app.doc.update<BodyEntity>(this.editId!, { feature: f, consumes });
+      });
       return;
     }
-    const consumes = f.type === "boolean" ? [f.targetId, f.toolId] : f.type === "fillet" || f.type === "chamfer" ? [f.baseId] : undefined;
     const e = this.app.doc.transact(this.baseName(), () => {
       for (const id of consumes ?? []) if (this.app.doc.get(id)?.visible) this.app.doc.update(id, { visible: false });
       return this.app.doc.add<BodyEntity>({
@@ -203,18 +212,24 @@ async function buildFeature(app: App, k: import("../cad/KernelClient").KernelCli
     return s;
   };
   switch (f.type) {
+    case "sweep":
+      return buildSweep(app, k, f);
+    case "pattern":
+      return buildPattern(app, k, f);
     case "extrude": {
       const s = sk(f.sketchId);
       const ex = extractProfiles(s.sketch.entities.length ? s.sketch : s.sketch);
       if (ex.profile.loops.length)
-        return k.extrude({ frame: s.frame, profile: ex.profile, distance: f.distance, distance2: f.distance2, solid: f.solid, draftDeg: f.draftDeg });
+        return applyCut(app, k, f.cutFrom, await k.extrude({ frame: s.frame, profile: ex.profile, distance: f.distance, distance2: f.distance2, solid: f.solid, draftDeg: f.draftDeg }));
+      if (f.cutFrom) throw new Error("A cut needs a closed profile");
       if (ex.openWires.length) return k.extrudeWire({ frame: s.frame, wire: ex.openWires[0], distance: f.distance, distance2: f.distance2 });
       throw new Error("The sketch has no closed profile or curve to extrude");
     }
     case "revolve": {
       const s = sk(f.sketchId);
       const ex = extractProfiles(s.sketch);
-      if (ex.profile.loops.length) return k.revolve({ frame: s.frame, profile: ex.profile, axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: f.solid });
+      if (ex.profile.loops.length) return applyCut(app, k, f.cutFrom, await k.revolve({ frame: s.frame, profile: ex.profile, axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: f.solid }));
+      if (f.cutFrom) throw new Error("A cut needs a closed profile");
       if (ex.openWires.length) return k.revolve({ frame: s.frame, wire: ex.openWires[0], axisOrigin: f.axisOrigin, axisDir: f.axisDir, angleDeg: f.angleDeg, solid: false });
       throw new Error("The sketch has no geometry to revolve");
     }
@@ -249,6 +264,7 @@ interface ExtrudeState {
   mode: "one" | "symmetric" | "two";
   solid: boolean;
   draftDeg: number;
+  cutFrom: string;
   error: string | null;
 }
 
@@ -258,7 +274,7 @@ class ExtrudeTool extends FeatureTool<ExtrudeState> {
   hint = "Extrudes the closed loops of a sketch (holes are subtracted automatically). Open curves become surfaces.";
   private arrow = new Overlay(this.app);
 
-  constructor(app: App, edit?: BodyEntity) {
+  constructor(app: App, edit?: BodyEntity, cut = false) {
     const f = edit?.feature.type === "extrude" ? edit.feature : null;
     super(app, {
       sketchId: f?.sketchId ?? defaultSketch(app),
@@ -267,6 +283,7 @@ class ExtrudeTool extends FeatureTool<ExtrudeState> {
       mode: f ? (f.distance2 === 0 ? "one" : f.distance2 === f.distance ? "symmetric" : "two") : "one",
       solid: f?.solid ?? true,
       draftDeg: f?.draftDeg ?? 0,
+      cutFrom: f?.cutFrom ?? (cut ? defaultBody(app) : ""),
       error: null,
     });
     if (edit) this.editId = edit.id;
@@ -281,7 +298,7 @@ class ExtrudeTool extends FeatureTool<ExtrudeState> {
     const s = this.s;
     if (!s.sketchId) return null;
     const d2 = s.mode === "one" ? 0 : s.mode === "symmetric" ? s.distance : s.distance2;
-    return { type: "extrude", sketchId: s.sketchId, distance: s.distance, distance2: d2, solid: s.solid, draftDeg: s.draftDeg || undefined };
+    return { type: "extrude", sketchId: s.sketchId, distance: s.distance, distance2: d2, solid: s.cutFrom ? true : s.solid, draftDeg: s.draftDeg || undefined, cutFrom: s.cutFrom || undefined };
   }
 
   protected refresh() {
@@ -306,6 +323,7 @@ class ExtrudeTool extends FeatureTool<ExtrudeState> {
           <Check checked={s.solid} onChange={(solid) => this.upd({ solid })}>
             Solid (unchecked: surface)
           </Check>
+          <CutSelect app={this.app} value={s.cutFrom} self={this.editId} onChange={(cutFrom) => this.upd({ cutFrom })} />
         </Section>
         <Section title="Extent">
           <Field label="Direction">
@@ -350,6 +368,7 @@ interface RevolveState {
   axis: string;
   angleDeg: number;
   solid: boolean;
+  cutFrom: string;
   error: string | null;
 }
 
@@ -399,9 +418,9 @@ class RevolveTool extends FeatureTool<RevolveState> {
   private axisOverlay = new Overlay(this.app);
   private axisMat = lineMaterial({ color: "#00c2a8", width: 2.5, dashed: true, dashSize: 4, depthTest: false });
 
-  constructor(app: App, edit?: BodyEntity) {
+  constructor(app: App, edit?: BodyEntity, cut = false) {
     const f = edit?.feature.type === "revolve" ? edit.feature : null;
-    super(app, { sketchId: f?.sketchId ?? defaultSketch(app), axis: f?.axisRef ?? "sketchY", angleDeg: f?.angleDeg ?? 360, solid: f?.solid ?? true, error: null });
+    super(app, { sketchId: f?.sketchId ?? defaultSketch(app), axis: f?.axisRef ?? "sketchY", angleDeg: f?.angleDeg ?? 360, solid: f?.solid ?? true, cutFrom: f?.cutFrom ?? (cut ? defaultBody(app) : ""), error: null });
     if (edit) this.editId = edit.id;
     if (!this.s.sketchId) throw new Error("Create a sketch first");
   }
@@ -413,7 +432,7 @@ class RevolveTool extends FeatureTool<RevolveState> {
   feature(): FeatureDef | null {
     const ax = resolveAxis(this.app, this.s.sketchId, this.s.axis);
     if (!ax) return null;
-    return { type: "revolve", sketchId: this.s.sketchId, axisOrigin: ax.origin, axisDir: ax.dir, axisRef: this.s.axis, angleDeg: this.s.angleDeg, solid: this.s.solid };
+    return { type: "revolve", sketchId: this.s.sketchId, axisOrigin: ax.origin, axisDir: ax.dir, axisRef: this.s.axis, angleDeg: this.s.angleDeg, solid: this.s.cutFrom ? true : this.s.solid, cutFrom: this.s.cutFrom || undefined };
   }
 
   protected refresh() {
@@ -443,6 +462,7 @@ class RevolveTool extends FeatureTool<RevolveState> {
         <Check checked={s.solid} onChange={(solid) => this.upd({ solid })}>
           Solid (unchecked: surface)
         </Check>
+        <CutSelect app={this.app} value={s.cutFrom} self={this.editId} onChange={(cutFrom) => this.upd({ cutFrom })} />
         {this.errorNote()}
       </Section>
     );
@@ -746,7 +766,219 @@ class MirrorTool extends FeatureTool<{ baseId: string; plane: string; error: str
   }
 }
 
+// ---------------------------------------------------------------------------
+// Cut target, world axes
+// ---------------------------------------------------------------------------
+
+function CutSelect({ app, value, self, onChange }: { app: App; value: string; self: string | null; onChange: (v: string) => void }) {
+  return (
+    <Field label="Cut from">
+      <Select value={value} options={[{ value: "", label: "None (new body)" }, ...bodyOptions(app).filter((b) => b.value !== self)]} onChange={onChange} />
+    </Field>
+  );
+}
+
+const WORLD_AXES: Record<string, Vec3> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
+
+function spaceAxisOptions(app: App): { value: string; label: string }[] {
+  const out = Object.keys(WORLD_AXES).map((a) => ({ value: a, label: `World ${a} axis` }));
+  for (const p of app.doc.all()) {
+    if (p.kind === "refline") out.push({ value: `ref:${p.id}`, label: p.name });
+    if (p.kind === "primitive" && (p.def.kind === "cylinder" || p.def.kind === "cone")) out.push({ value: `ref:${p.id}`, label: `${p.name} axis` });
+  }
+  return out;
+}
+
+function spaceAxis(app: App, key: string): { origin: Vec3; dir: Vec3 } | null {
+  if (WORLD_AXES[key]) return { origin: [0, 0, 0], dir: WORLD_AXES[key] };
+  const e = app.doc.get(key.slice(4));
+  if (e?.kind === "refline") return { origin: e.def.origin, dir: e.def.direction };
+  if (e?.kind === "primitive" && e.def.kind === "cylinder") return { origin: e.def.origin, dir: e.def.axis };
+  if (e?.kind === "primitive" && e.def.kind === "cone") return { origin: e.def.apex, dir: e.def.axis };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Linear / circular pattern
+// ---------------------------------------------------------------------------
+
+class PatternTool extends FeatureTool<{ baseId: string; kind: "linear" | "circular"; axis: string; count: number; value: number; error: string | null }> {
+  id = "pattern";
+  label = "Pattern";
+  hint = "Repeats a body along a direction (linear) or around an axis (circular).";
+  constructor(app: App, edit?: BodyEntity, kind: "linear" | "circular" = "linear") {
+    const f = edit?.feature.type === "pattern" ? edit.feature : null;
+    const k = f?.kind ?? kind;
+    super(app, { baseId: f?.baseId ?? defaultBody(app), kind: k, axis: f?.axisRef ?? (k === "linear" ? "X" : "Z"), count: f?.count ?? (k === "linear" ? 3 : 6), value: f?.value ?? (k === "linear" ? 20 : 360), error: null });
+    if (edit) this.editId = edit.id;
+    this.label = k === "linear" ? "Linear Pattern" : "Circular Pattern";
+    if (!this.s.baseId) throw new Error("Create a body first");
+  }
+  baseName() {
+    return this.s.kind === "linear" ? "Linear pattern" : "Circular pattern";
+  }
+  feature(): FeatureDef | null {
+    const s = this.s;
+    const ax = spaceAxis(this.app, s.axis);
+    if (!ax || !s.baseId) return null;
+    return { type: "pattern", kind: s.kind, baseId: s.baseId, count: Math.round(s.count), value: s.value, axisOrigin: ax.origin, axisDir: ax.dir, axisRef: s.axis };
+  }
+  renderPanel() {
+    const s = this.s;
+    const linear = s.kind === "linear";
+    return (
+      <Section title={this.label}>
+        <Field label="Body">
+          <Select value={s.baseId} options={bodyOptions(this.app).filter((b) => b.value !== this.editId)} onChange={(baseId) => this.upd({ baseId })} />
+        </Field>
+        <Field label={linear ? "Direction" : "Axis"}>
+          <Select value={s.axis} options={spaceAxisOptions(this.app)} onChange={(axis) => this.upd({ axis })} />
+        </Field>
+        <Field label="Count">
+          <NumberInput value={s.count} min={2} max={200} digits={0} onChange={(count) => this.upd({ count })} />
+        </Field>
+        <Field label={linear ? "Spacing" : "Total angle"}>
+          <NumberInput value={s.value} unit={linear ? "mm" : "°"} onChange={(value) => this.upd({ value })} />
+        </Field>
+        {this.errorNote()}
+      </Section>
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sweep
+// ---------------------------------------------------------------------------
+
+const pathOptions = (app: App) =>
+  app.doc.ofKind("sketch3d").flatMap((e) => e.curves.map((_, i) => ({ value: `${e.id}:${i}`, label: e.curves.length > 1 ? `${e.name} curve ${i + 1}` : e.name })));
+
+class SweepTool extends FeatureTool<{ path: string; section: "circle" | "sketch"; sketchId: string; diameter: number; cutFrom: string; error: string | null }> {
+  id = "sweep";
+  label = "Sweep";
+  hint = "Sweeps a section along a helix or 3D sketch curve. A profile sketch must already sit at the start of the path.";
+  constructor(app: App, edit?: BodyEntity) {
+    const f = edit?.feature.type === "sweep" ? edit.feature : null;
+    super(app, {
+      path: f ? `${f.pathId}:${f.curve}` : (pathOptions(app).at(-1)?.value ?? ""),
+      section: f?.sketchId ? "sketch" : "circle",
+      sketchId: f?.sketchId ?? defaultSketch(app),
+      diameter: f?.diameter ?? 2,
+      cutFrom: f?.cutFrom ?? "",
+      error: null,
+    });
+    if (edit) this.editId = edit.id;
+    if (!this.s.path) throw new Error("Create a Helix or 3D sketch curve first");
+  }
+  baseName() {
+    return "Sweep";
+  }
+  feature(): FeatureDef | null {
+    const s = this.s;
+    const [pathId, curve] = s.path.split(":");
+    if (!pathId || (s.section === "sketch" && !s.sketchId)) return null;
+    return { type: "sweep", pathId, curve: Number(curve), sketchId: s.section === "sketch" ? s.sketchId : undefined, diameter: s.diameter, cutFrom: s.cutFrom || undefined };
+  }
+  renderPanel() {
+    const s = this.s;
+    return (
+      <Section title="Sweep">
+        <Field label="Path">
+          <Select value={s.path} options={pathOptions(this.app)} onChange={(path) => this.upd({ path })} />
+        </Field>
+        <Field label="Section">
+          <Segmented value={s.section} options={[{ value: "circle", label: "Circle" }, { value: "sketch", label: "Sketch" }]} onChange={(section) => this.upd({ section })} />
+        </Field>
+        {s.section === "circle" ? (
+          <Field label="Diameter">
+            <NumberInput value={s.diameter} unit="mm" min={0.01} step={0.5} onChange={(diameter) => this.upd({ diameter })} />
+          </Field>
+        ) : (
+          <Field label="Profile">
+            <Select value={s.sketchId} options={sketchOptions(this.app)} onChange={(sketchId) => this.upd({ sketchId })} />
+          </Field>
+        )}
+        <CutSelect app={this.app} value={s.cutFrom} self={this.editId} onChange={(cutFrom) => this.upd({ cutFrom })} />
+        {this.errorNote()}
+      </Section>
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helix curve
+// ---------------------------------------------------------------------------
+
+class HelixTool extends Tool<{ axis: string; radius: number; pitch: number; turns: number; leftHand: boolean }> {
+  id = "helix";
+  label = "Helix";
+  hint = "Creates a helix curve for springs and threads. Use Sweep to give it a section.";
+  private overlay = new Overlay(this.app);
+  private mat = lineMaterial({ color: "#2dd4bf", width: 2.5, depthTest: false });
+  constructor(app: App) {
+    super(app, { axis: "Z", radius: 10, pitch: 5, turns: 5, leftHand: false });
+  }
+  private points(): Vec3[] | null {
+    const s = this.s;
+    const ax = spaceAxis(this.app, s.axis);
+    if (!ax || !(s.radius > 0 && s.pitch > 0 && s.turns > 0)) return null;
+    return helixPoints({ origin: ax.origin, axis: ax.dir, radius: s.radius, pitch: s.pitch, turns: s.turns, leftHand: s.leftHand });
+  }
+  activate() {
+    this.draw();
+  }
+  private draw() {
+    this.overlay.clear();
+    const p = this.points();
+    if (p) this.overlay.add(fatSegments(p.slice(1).flatMap((q, i) => [...p[i], ...q]), this.mat)).renderOrder = 30;
+    this.app.viewer?.requestRender();
+  }
+  private upd(patch: Partial<typeof this.s>) {
+    this.set(patch);
+    this.draw();
+  }
+  renderPanel() {
+    const s = this.s;
+    return (
+      <Section title="Helix">
+        <Field label="Axis">
+          <Select value={s.axis} options={spaceAxisOptions(this.app)} onChange={(axis) => this.upd({ axis })} />
+        </Field>
+        <Field label="Radius">
+          <NumberInput value={s.radius} unit="mm" min={0.01} onChange={(radius) => this.upd({ radius })} />
+        </Field>
+        <Field label="Pitch">
+          <NumberInput value={s.pitch} unit="mm" min={0.01} onChange={(pitch) => this.upd({ pitch })} />
+        </Field>
+        <Field label="Turns">
+          <NumberInput value={s.turns} min={0.1} max={100} step={0.5} onChange={(turns) => this.upd({ turns })} />
+        </Field>
+        <Check checked={s.leftHand} onChange={(leftHand) => this.upd({ leftHand })}>
+          Left hand
+        </Check>
+      </Section>
+    );
+  }
+  async commit() {
+    const points = this.points();
+    if (!points) return false;
+    const e = this.app.doc.transact("Helix", () =>
+      this.app.doc.add<Sketch3DEntity>({ id: newId("s3"), kind: "sketch3d", name: this.app.doc.uniqueName("Helix"), visible: true, curves: [{ points, closed: false }], helix: true }),
+    );
+    this.app.setActiveEntity(e.id);
+  }
+  deactivate() {
+    this.overlay.dispose();
+    this.mat.dispose();
+  }
+}
+
 export function startModelTool(app: App, id: string): void {
+  if (id === "cutExtrude" || id === "cutRevolve") {
+    if (!defaultBody(app)) throw new Error("Create a body to cut first");
+    return app.startTool(id === "cutExtrude" ? new ExtrudeTool(app, undefined, true) : new RevolveTool(app, undefined, true));
+  }
+  if (id === "linearPattern" || id === "circularPattern") return app.startTool(new PatternTool(app, undefined, id === "linearPattern" ? "linear" : "circular"));
   const map: Record<string, ToolClass> = {
     extrude: ExtrudeTool,
     revolve: RevolveTool,
@@ -755,6 +987,8 @@ export function startModelTool(app: App, id: string): void {
     boolean: BooleanTool,
     fillet: FilletTool,
     mirror: MirrorTool,
+    sweep: SweepTool,
+    helix: HelixTool,
   };
   const T = map[id];
   if (T) app.startTool(new T(app));
@@ -765,6 +999,10 @@ export async function editBody(app: App, id: string): Promise<void> {
   if (!b) return;
   const f = b.feature;
   switch (f.type) {
+    case "sweep":
+      return app.startTool(new SweepTool(app, b));
+    case "pattern":
+      return app.startTool(new PatternTool(app, b));
     case "extrude":
       return app.startTool(new ExtrudeTool(app, b));
     case "revolve":

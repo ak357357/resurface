@@ -80,11 +80,17 @@ export const COMMANDS: CommandDef[] = [
   { id: "autoConvert", label: "Auto Convert", icon: ScanBox, tab: "model", group: "Convert", tooltip: "One-click STL → CAD: rebuild the mesh as a solid of planes, cylinders, cones, spheres and tori (exports to STEP)", requires: ["mesh"] },
   { id: "extrude", label: "Extrude", icon: ArrowUpFromLine, tab: "model", group: "Features", tooltip: "Extrude a sketch into a solid or surface", requires: ["sketch"] },
   { id: "revolve", label: "Revolve", icon: Rotate3d, tab: "model", group: "Features", tooltip: "Revolve a sketch around an axis", requires: ["sketch"] },
+  { id: "sweep", label: "Sweep", icon: Spline, tab: "model", group: "Features", tooltip: "Sweep a section along a helix or 3D curve" },
+  { id: "helix", label: "Helix", icon: Orbit, tab: "model", group: "Features", tooltip: "Create a helix curve" },
+  { id: "cutExtrude", label: "Cut Extrude", icon: Scissors, tab: "model", group: "Cut", tooltip: "Extrude a sketch and subtract it from a body", requires: ["sketch", "body"] },
+  { id: "cutRevolve", label: "Cut Revolve", icon: Rotate3d, tab: "model", group: "Cut", tooltip: "Revolve a sketch and subtract it from a body", requires: ["sketch", "body"] },
   { id: "loft", label: "Loft", icon: Shapes, tab: "model", group: "Features", tooltip: "Loft through several section sketches", requires: ["sketch"], pro: true },
   { id: "fitSurface", label: "Fit Surface", icon: Grid3x3, tab: "model", group: "Surfaces", tooltip: "Fit a NURBS surface to the selected region", requires: ["selection"] },
   { id: "primitiveBody", label: "From Primitive", icon: CircleDot, tab: "model", group: "Surfaces", tooltip: "Turn a reference primitive into a CAD surface" },
   { id: "boolean", label: "Boolean", icon: Combine, tab: "model", group: "Modify", tooltip: "Unite, subtract or intersect bodies", requires: ["twoBodies"], pro: true },
   { id: "fillet", label: "Fillet", icon: Squircle, tab: "model", group: "Modify", tooltip: "Round edges of a body", requires: ["body"], pro: true },
+  { id: "linearPattern", label: "Linear Pattern", icon: Copy, tab: "model", group: "Modify", tooltip: "Repeat a body along a direction", requires: ["body"] },
+  { id: "circularPattern", label: "Circular Pattern", icon: CircleDot, tab: "model", group: "Modify", tooltip: "Repeat a body around an axis", requires: ["body"] },
   { id: "mirror", label: "Mirror", icon: FlipHorizontal, tab: "model", group: "Modify", tooltip: "Mirror a body about a plane", requires: ["body"], pro: true },
 
   // Freeform

@@ -67,6 +67,8 @@ function transformFeature(m: Mat4, f: FeatureDef): FeatureDef {
       return { ...f, cage: { ...f.cage, vertices: f.cage.vertices.map((v) => tp(m, v)) } };
     case "primitive":
       return { ...f, def: transformPrimitive(m, f.def) };
+    case "pattern":
+      return { ...f, axisOrigin: tp(m, f.axisOrigin), axisDir: td(m, f.axisDir) };
     case "mirror":
       return { ...f, planeOrigin: tp(m, f.planeOrigin), planeNormal: td(m, f.planeNormal) };
     case "converted":
