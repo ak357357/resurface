@@ -32,6 +32,8 @@ export type EntityKind =
   | "body";
 
 export interface BaseEntity {
+  /** position in an Auto Tree rebuild (listed in order under Design steps) */
+  step?: number;
   id: string;
   kind: EntityKind;
   name: string;

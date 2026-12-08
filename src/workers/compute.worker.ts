@@ -197,6 +197,10 @@ const jobs: Record<string, Job> = {
     const holes = detectHoles(mesh);
     return { holes, circles: findBoltCircles(holes) };
   },
+  async planFeatures({ mesh }: { mesh: MeshData }) {
+    const { planFeatures } = await import("../convert/featurePlan");
+    return planFeatures(mesh);
+  },
   async autoRepair({ mesh }: { mesh: MeshData }) {
     const { autoRepair } = await import("../mesh/autoRepair");
     const { prepareMeshData } = await import("../app/prepare");

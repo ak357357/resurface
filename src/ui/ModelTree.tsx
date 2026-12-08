@@ -15,6 +15,8 @@ const GROUPS: { id: string; label: string; kinds: Entity["kind"][] }[] = [
   { id: "body", label: "CAD bodies", kinds: ["body"] },
 ];
 
+const STEPS: (typeof GROUPS)[number] = { id: "steps", label: "Design steps", kinds: [] };
+
 function iconFor(e: Entity) {
   const p = { size: 15, strokeWidth: 1.7, className: "tree-icon" };
   switch (e.kind) {
@@ -82,8 +84,12 @@ export function ModelTree() {
             Drop a scan file onto the viewport or use <b>Mesh → Import</b>.
           </div>
         )}
-        {GROUPS.map((g) => {
-          const items = entities.filter((e) => g.kinds.includes(e.kind) && !consumed.has(e.id));
+        {[STEPS, ...GROUPS].map((g) => {
+          // design steps are listed in order, including bodies consumed by later steps
+          const items =
+            g.id === "steps"
+              ? entities.filter((e) => e.step !== undefined).sort((a, b) => a.step! - b.step!)
+              : entities.filter((e) => g.kinds.includes(e.kind) && e.step === undefined && !consumed.has(e.id));
           if (!items.length) return null;
           const isCollapsed = collapsed[g.id];
           return (
