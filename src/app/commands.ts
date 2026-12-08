@@ -81,7 +81,7 @@ export const COMMANDS: CommandDef[] = [
 
   // Model
   { id: "autoConvert", label: "Auto Convert", icon: ScanBox, tab: "model", group: "Convert", tooltip: "One-click STL → CAD: rebuild the mesh as a solid of planes, cylinders, cones, spheres and tori (exports to STEP)", requires: ["mesh"] },
-  { id: "autoTree", label: "Auto Tree", icon: ListTree, tab: "model", group: "Convert", tooltip: "Rebuild a prismatic part step by step: planes, sketches, extrudes and cuts", requires: ["mesh"] },
+  { id: "autoTree", label: "Auto Tree", icon: ListTree, tab: "model", group: "Convert", tooltip: "Rebuild a machined part step by step: revolve or extrude, cuts and circular patterns", requires: ["mesh"] },
   { id: "extrude", label: "Extrude", icon: ArrowUpFromLine, tab: "model", group: "Features", tooltip: "Extrude a sketch into a solid or surface", requires: ["sketch"] },
   { id: "revolve", label: "Revolve", icon: Rotate3d, tab: "model", group: "Features", tooltip: "Revolve a sketch around an axis", requires: ["sketch"] },
   { id: "sweep", label: "Sweep", icon: Spline, tab: "model", group: "Features", tooltip: "Sweep a section along a helix or 3D curve" },

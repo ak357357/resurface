@@ -29,6 +29,7 @@ Windows desktop app with Electron (the same build runs in a browser).
 | `src/mesh/` | Mesh I/O (STL/OBJ/PLY/PTX), topology, repair & editing, sections, curvature, spatial index |
 | `src/fit/` | Primitive fitting (plane/sphere/cylinder/cone), RANSAC, alignment (Kabsch/ICP/N-point), symmetry plane, 2D line/arc fitting, B-spline curve & surface fitting |
 | `src/cad/` | OCCT kernel (runs in a Web Worker): features → B-rep, tessellation, STEP export; IGES writer |
+| `src/convert/` | STL → CAD conversion and scan analysis: segmentation, holes and bolt circles, feature plan and Auto Tree (`featurePlan.ts`, `partPlan.ts`) |
 | `src/freeform/` | Quad control-cage freeform modelling (Catmull–Clark), snap-to-mesh fitting, bicubic patch export, auto-surface |
 | `src/sketch/` | 2D sketch model, geometric constraint solver, profile/loop extraction, auto-segmentation of sections into lines/arcs |
 | `src/viewer/` | Three.js viewport, camera control, picking, overlays, gizmos |

@@ -9,6 +9,7 @@
   <a href="https://github.com/clucraft/resurface/releases/latest"><b>Download for Windows</b></a> ·
   <a href="#auto-convert-stl-to-step-in-one-click">Auto Convert</a> ·
   <a href="#reverse-engineering-a-3d-scan">Scan workflow</a> ·
+  <a href="#mechanical-reverse-engineering-tools">Mechanical tools</a> ·
   <a href="#all-features">All features</a> ·
   <a href="#development">Development</a>
 </p>
@@ -128,22 +129,61 @@ Built-in samples (*File → Samples*):
 - a bumper grille;
 - a mounting plate STL exported from CAD, for trying Auto Convert.
 
+## Mechanical reverse engineering tools
+
+> These tools are on the `solidworks-features` branch. The Windows installer linked above does
+> not include them: run from source (see [Development](#development)).
+
+### Auto Tree
+
+*Model → Auto Tree* turns a scan of a machined part into an editable, numbered feature tree.
+
+1. It decides how the part was made: **revolve**, **extrude** or **mixed**.
+2. Turned bodies become one revolve about a center axis. Other parts become level extrudes.
+3. Repeating teeth and equally spaced equal holes become one cut with a **circular pattern**.
+4. Other holes, key slots and pockets are added as cuts. Each step gets its reference plane.
+
+The result is listed under **Design steps** in the model tree, and a message gives the volume
+difference from the scan. Check the shape with *Analyze → Deviation*.
+
+On a 2.2 million triangle scan of a cam gear (Artec 3D sample) it found a mixed part with 44
+teeth and built a revolve, one patterned tooth cut, six holes and a key slot in about 36 s. 98%
+of sampled scan points lay within 0.2 mm of the solid; the largest gap was about 1.1 mm.
+
+Limits:
+
+- Only circular patterns about the center axis are found, not linear patterns.
+- Parts without clear flat faces, and organic shapes, are not supported.
+- Some fillets near gear teeth are replaced by straight chords.
+- It has been tried on one real scan; other test parts were generated from CAD.
+
+### Other tools
+
+| Tool | Where | What it does |
+| --- | --- | --- |
+| **Detect Holes** | Reference | Hole diameters and depths, metric thread sizes and bolt circles (PCD). |
+| **Auto Helix** | Reference | A helix curve (radius, pitch, turns, hand) from a scanned spring or thread. Select its surface first. |
+| **Turned Profile** | Reference | The half profile of a shaft or bush about a selected axis, as a sketch ready to revolve. |
+| **Convert** | Sketch editor | Projects a body edge into the sketch (SolidWorks *Convert Entities*). |
+| **Round sizes** | Sketch editor | Rounds measured dimensions to practical values. |
+| **Auto Repair** | Mesh | Welds cracks, removes degenerate triangles, fixes normals and closes holes. |
+
 ## All features
 
 | Area | What you can do |
 | --- | --- |
 | **Auto Convert (STL → CAD)** | One click (*Model → Auto Convert*) rebuilds an STL exported from CAD as a solid of real faces: planes, cylinders, cones, spheres and tori (fillets), with exact edges between them, ready for STEP. Areas it cannot recognise stay as faceted faces, so the result is always a closed solid. The conversion map colours faces by type, and the **Compare** split view shows STL and CAD side by side. |
 | **Import** | STL (ASCII/binary, streamed), OBJ, PLY (ASCII/binary, colours, point clouds) and PTX gridded scans. Drag and drop, or use *Mesh → Import*. Scans up to ~20M triangles stay interactive (LOD while orbiting, background spatial indexing). |
-| **Mesh** | Reduce (quadric decimation, plus clustering for huge scans). Taubin smoothing (whole mesh or a selection). Fill holes with curvature-matched patches. Clean small shells and degenerates. Clip with a plane, delete, flip. **De-feature**: remove stamps and markers and fill smoothly. |
+| **Mesh** | **Auto Repair** in one click. Reduce (quadric decimation, plus clustering for huge scans). Taubin smoothing (whole mesh or a selection). Fill holes with curvature-matched patches. Clean small shells and degenerates. Clip with a plane, delete, flip. **De-feature**: remove stamps and markers and fill smoothly. |
 | **Selection** | Brush, rectangle and lasso (visible triangles only). **Smart select**: primitive-aware region growing that selects a whole plane, cylinder, cone or sphere face and stops at fillet boundaries. Grow, shrink, invert, connected. |
-| **Reference geometry** | Fit a plane, cylinder, cone or sphere to the selection, or *auto-detect* the type (robust least squares + RANSAC). Reference lines: axes, plane intersections, 2 points. Points: picked, centres, 3-plane intersections. Constructed planes: offset, mid-plane, 3 points, through an axis, and more. **Symmetry plane** finder with a mirror-deviation colour map and fine-tuning. |
+| **Reference geometry** | Fit a plane, cylinder, cone or sphere to the selection, or *auto-detect* the type (robust least squares + RANSAC). A center axis is added automatically to a fitted cylinder or cone. Reference lines: axes, plane intersections, 2 points. Points: picked, centres, 3-plane intersections. Constructed planes: offset, mid-plane, 3 points, through an axis, and more. **Symmetry plane** finder with a mirror-deviation colour map and fine-tuning. |
 | **Alignment** | **Object Align** to the world coordinate system from primitives, numeric move and rotate, **N-point** registration of two scans, **fine align** (point-to-plane ICP). |
-| **2D sketching** | Interactive sections: world or reference planes, perpendicular to or through an axis, parallel stacks. Sketch over the section points with lines, 3-point arcs, circles, rectangles and splines. **Fit line/arc/circle** to section points, or **auto-fit** whole section curves into tangent lines and arcs. Geometric constraints (H, V, coincident, parallel, perpendicular, tangent, equal, concentric, collinear, midpoint, fix) and driving dimensions, solved in real time. Trim and fillet. |
+| **2D sketching** | Interactive sections: world or reference planes, perpendicular to or through an axis, parallel stacks. Sketch over the section points with lines, 3-point arcs, circles, rectangles and splines. **Fit line/arc/circle** to section points, or **auto-fit** whole section curves into tangent lines and arcs. Geometric constraints (H, V, coincident, parallel, perpendicular, tangent, equal, concentric, collinear, midpoint, fix) and driving dimensions, solved in real time. Trim and fillet. The sketch origin is shown and can be snapped to. **Convert** body edges, and **round** measured sizes. |
 | **3D sketching** | Draw smooth curves directly on the scan (a spline snapped to the surface). |
-| **CAD features** | Extrude (one side, symmetric or two sides, with draft), revolve, loft through sections, surfaces from primitives, booleans (unite, subtract, intersect), fillet and chamfer with edge picking, mirror. All features stay parametric: edit a sketch or dimension and dependent bodies rebuild. |
+| **CAD features** | Extrude (one side, symmetric or two sides, with draft), revolve, loft through sections, surfaces from primitives, booleans (unite, subtract, intersect), fillet and chamfer with edge picking, mirror, **cut extrude** and **cut revolve**, **linear** and **circular pattern**, **helix**, **sweep**, **split** and **thicken**. All features stay parametric: edit a sketch or dimension and dependent bodies rebuild. |
 | **Surfacing** | **Fit Surface**: a NURBS surface fitted to a selected region, with a live deviation map. **Quad Surface**: build a quad cage on the scan, or generate it from a selection; the Catmull–Clark limit surface snaps to the scan. **Autosurface**: one-click NURBS patch layout for organic shapes. It is G2 everywhere except G1 at extraordinary points, and gives a watertight solid when the shape is closed. |
 | **Analysis** | Real-time **deviation** colour map (scan → CAD or CAD → scan) with a tolerance band and statistics. Curvature map. Measurements: points, planes, axes, angles. **Compare** split view (viewport toolbar): the scan with its triangle edges on the left of a draggable divider, the CAD model on the right, from the same camera. |
-| **Export** | STEP (AP214, named bodies), IGES 5.3 (trimmed NURBS surfaces), and STL of CAD bodies or of the scan. Projects save as `.rsf`. |
+| **Export** | STEP (AP214, named bodies and visible reference planes, surfaces, axes, points and curves), IGES 5.3 (trimmed NURBS surfaces, including reference surfaces), and STL of CAD bodies or of the scan. Projects save as `.rsf`. |
 
 ### Navigation
 
@@ -182,7 +222,7 @@ Requires Node.js 22+ (developed on Node 24).
 npm install
 npm run dev          # browser dev server with hot reload → http://localhost:5173
 npm run dev:stable   # no hot reload (stable session while files change) → http://localhost:5174
-npm test             # unit tests (vitest, ~370 tests)
+npm test             # unit tests (vitest, ~400 tests)
 npm run typecheck
 npm run desktop      # build and run the Electron desktop app
 npm run dist:win     # build the Windows installer into release/
