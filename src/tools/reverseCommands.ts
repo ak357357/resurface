@@ -12,7 +12,8 @@ import { autoSketch } from "../sketch/fit2d";
 import { bounds2, densify, halfProfile } from "../sketch/halfProfile";
 import { addCircle, addLine, addPoint, createSketch, ensureOrigin, findNearest } from "../sketch/model";
 import { compute } from "../app/compute";
-import { computeSection, mergeSketch } from "./sketchTool";
+import { computeSection } from "./sketchTool";
+import { mergeSketch } from "../sketch/merge";
 
 const perpendicular = (z: Vec3): Vec3 => normalize(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z));
 

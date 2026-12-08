@@ -24,4 +24,17 @@ describe("planFeatures", () => {
     const bore = plan.holes.find((h) => h.radius > 8)!;
     expect(bore.to - bore.from).toBeCloseTo(25, 1);
   });
+
+  it("keeps a drafted hub inside a rim instead of cutting it away", () => {
+    const rim = k.extrude({ frame: XY(0), profile: { loops: [circle(0, 0, 45), circle(0, 0, 38)] }, distance: 12 });
+    const hub = k.extrude({ frame: XY(0), profile: { loops: [circle(0, 0, 20)] }, distance: 12, draftDeg: 8 });
+    const web = k.extrude({ frame: XY(0), profile: { loops: [circle(0, 0, 40)] }, distance: 3 });
+    const bore = k.extrude({ frame: XY(0), profile: { loops: [circle(0, 0, 8)] }, distance: 12 });
+    const part = k.boolean("cut", k.boolean("union", k.boolean("union", rim, web), hub), bore);
+    const plan = planFeatures(stlOf(k, part, 0.02, 6));
+    const top = plan.levels[plan.levels.length - 1];
+    expect(plan.holes.every((h) => h.radius < 10)).toBe(true);
+    expect(top.tapers).toHaveLength(1);
+    expect(top.tapers[0].r0 - top.tapers[0].r1).toBeCloseTo((top.to - top.from) * Math.tan((8 * Math.PI) / 180), 1);
+  });
 });

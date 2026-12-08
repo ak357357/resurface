@@ -3,22 +3,21 @@ import type { App } from "../app/App";
 import { compute } from "../app/compute";
 import { newId } from "../core/document";
 import type { BodyEntity, FeatureDef, PrimitiveEntity, SketchEntity } from "../core/entities";
+import type { Vec2 } from "../core/types";
 import { add, scale } from "../core/vec";
 import { frameAt, type FeaturePlan } from "../convert/featurePlan";
-import { autoSketch } from "../sketch/fit2d";
-import { bounds2, densify } from "../sketch/halfProfile";
-import { addCircle, addPoint, createSketch, ensureOrigin, findNearest, type Sketch } from "../sketch/model";
-import { mergeSketch } from "./sketchTool";
+import { draftDeg, holeGroups, holeSketch, levelSketch, planSpacing } from "../convert/treeSketch";
+import { bounds2 } from "../sketch/halfProfile";
+import type { Sketch } from "../sketch/model";
 
 export async function autoTreeCommand(app: App): Promise<void> {
   const mesh = app.activeMesh();
   if (!mesh) throw new Error("Import a scan first");
   await app.busy("Analysing the model", async () => {
     const plan = await compute.run<FeaturePlan>("planFeatures", { mesh: mesh.mesh });
-    const all = plan.levels.flatMap((l) => l.chains.flatMap((c) => c.points));
-    const box = bounds2(all);
+    const spacing = planSpacing(plan);
+    const box = bounds2(plan.levels.flatMap((l) => [...l.chains.flatMap((c) => c.points), ...l.circles.flatMap(({ center: [x, y], radius: r }): Vec2[] => [[x - r, y - r], [x + r, y + r]])]));
     const span = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1]);
-    const spacing = Math.max(0.05, span / 600);
     let step = 0;
     let bodyId = "";
 
@@ -41,27 +40,25 @@ export async function autoTreeCommand(app: App): Promise<void> {
 
       plan.levels.forEach((level, i) => {
         plane(level.from, i === 0 ? "Base plane" : `Plane at ${(level.from - plan.levels[0].from).toFixed(2)}`);
-        const sketch = createSketch();
-        ensureOrigin(sketch);
-        const pointAt = (p: [number, number]) => findNearest(sketch, p, 0.2, { pointsOnly: true })?.id ?? addPoint(sketch, p);
-        for (const c of level.chains) mergeSketch(sketch, autoSketch(densify(c, spacing), { tolerance: 0.1, closed: true, horizontalVertical: true }), pointAt);
+        const sketch = levelSketch(level, spacing);
         const sketchId = sketchAt(level.from, "Sketch profile", sketch);
         const height = level.to - level.from;
         const boss = body(`${i === 0 ? "Base" : "Boss"} extrude ${height.toFixed(2)}`, { type: "extrude", sketchId, distance: height, distance2: 0, solid: true });
         bodyId = bodyId ? body("Combine", { type: "boolean", op: "union", targetId: bodyId, toolId: boss }, [bodyId, boss]) : boss;
+        for (const t of level.tapers) {
+          const angle = draftDeg(t.r0, t.r1, height);
+          const hub = sketchAt(level.from, "Sketch tapered boss", levelSketch({ chains: [], circles: [{ center: t.center, radius: t.r0 }] }, spacing));
+          const drafted = body(`Boss extrude with ${Math.abs(angle).toFixed(1)} deg draft`, { type: "extrude", sketchId: hub, distance: height, distance2: 0, solid: true, draftDeg: angle });
+          bodyId = body("Combine", { type: "boolean", op: "union", targetId: bodyId, toolId: drafted }, [bodyId, drafted]);
+          if (!t.inner.length) continue;
+          const bore = sketchAt(level.from, "Sketch bore", levelSketch({ chains: t.inner, circles: [] }, spacing));
+          bodyId = body(`Cut extrude ${height.toFixed(2)}`, { type: "extrude", sketchId: bore, distance: height, distance2: 0, solid: true, cutFrom: bodyId }, [bodyId]);
+        }
       });
 
-      // holes with the same start and depth share one sketch, like one cut feature
-      const groups = new Map<string, FeaturePlan["holes"]>();
-      for (const h of plan.holes) {
-        const key = `${h.from.toFixed(3)}:${h.to.toFixed(3)}`;
-        groups.set(key, [...(groups.get(key) ?? []), h]);
-      }
-      for (const holes of groups.values()) {
+      for (const holes of holeGroups(plan)) {
         const { from, to } = holes[0];
-        const sketch = createSketch();
-        ensureOrigin(sketch);
-        for (const h of holes) addCircle(sketch, addPoint(sketch, h.center), h.radius);
+        const sketch = holeSketch(holes);
         const sketchId = sketchAt(from, `Sketch ${holes.length} holes`, sketch);
         bodyId = body(`Cut extrude ${(to - from).toFixed(2)}`, { type: "extrude", sketchId, distance: to - from, distance2: 0, solid: true, cutFrom: bodyId }, [bodyId]);
       }

@@ -18,6 +18,10 @@ export interface PlanLevel {
   to: number;
   /** outlines and non-round pockets */
   chains: Chain[];
+  /** round outlines that have other material inside them, so they cannot be separate cuts */
+  circles: { center: Vec2; radius: number; bore?: boolean }[];
+  /** round bosses whose size changes with height (draft), with the pockets inside them */
+  tapers: { center: Vec2; r0: number; r1: number; inner: Chain[] }[];
 }
 
 export interface PlanHole {
@@ -45,6 +49,35 @@ const inside = (p: Vec2, poly: Vec2[]) => {
 };
 
 /** `done` reuses a segmentation of forAnalysis(input) that the caller already has. */
+/** Move each inner level height to the area-weighted mean of the flat triangles around it. */
+function refineHeights(mesh: MeshData, n: Vec3, heights: number[], window: number): number[] {
+  const P = mesh.positions, I = mesh.indices;
+  const sum = heights.map(() => 0), area = heights.map(() => 0);
+  for (let t = 0; t < I.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k): Vec3 => [P[3 * I[t + k]], P[3 * I[t + k] + 1], P[3 * I[t + k] + 2]]);
+    const normal = cross(sub(b, a), sub(c, a));
+    const len = Math.hypot(...normal);
+    if (!(Math.abs(dot(normal, n)) > 0.99 * len)) continue;
+    const h = (dot(a, n) + dot(b, n) + dot(c, n)) / 3;
+    for (let i = 1; i + 1 < heights.length; i++)
+      if (Math.abs(h - heights[i]) < window) {
+        sum[i] += h * len;
+        area[i] += len;
+      }
+  }
+  return heights.map((h, i) => (area[i] ? sum[i] / area[i] : h));
+}
+
+/** The circle through a loop, or null when the loop is not round. */
+function roundLoop(loop: Chain, spacing: number): { center: Vec2; radius: number } | null {
+  if (loop.points.length < 8) return null;
+  const pts = densify(loop, spacing);
+  const fit = fitCircle2D(pts);
+  // worn or noisy bores are a little out of round
+  const round = pts.every((p) => Math.abs(Math.hypot(p[0] - fit.center[0], p[1] - fit.center[1]) - fit.radius) < Math.max(0.15, fit.radius * 0.02));
+  return round ? { center: fit.center, radius: fit.radius } : null;
+}
+
 export function planFeatures(input: MeshData, done?: Segmentation): FeaturePlan {
   const tolerance = defaultTolerance(input);
   // sections and volume use the full mesh; only the surface segmentation uses the reduced one
@@ -91,7 +124,8 @@ export function planFeatures(input: MeshData, done?: Segmentation): FeaturePlan 
   });
   // fewest levels wins; ties go to the larger flat area
   options.sort((a, b) => a.heights.length - b.heights.length || b.area - a.area);
-  const { normal, heights } = options[0];
+  const { normal } = options[0];
+  const heights = refineHeights(mesh, normal, options[0].heights, Math.max(0.3, size * 0.002));
   if (heights.length > 12) throw new Error("Too many levels: this part is not simple enough for an automatic tree");
 
   const x = normalize(cross(Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1], normal));
@@ -100,30 +134,57 @@ export function planFeatures(input: MeshData, done?: Segmentation): FeaturePlan 
   const levels: PlanLevel[] = [];
   const holes: PlanHole[] = [];
 
-  for (let i = 0; i + 1 < heights.length; i++) {
-    const from = heights[i], to = heights[i + 1];
-    const origin = scale(normal, (from + to) / 2);
-    const loops: Chain[] = sectionMesh(mesh, { kind: "plane", origin, normal }).map((pl) => ({
+  const loopsAt = (h: number): Chain[] => {
+    const origin = scale(normal, h);
+    return sectionMesh(mesh, { kind: "plane", origin, normal }).map((pl) => ({
       points: pl.points.map((p) => [dot(sub(p, origin), frame.xAxis), dot(sub(p, origin), frame.yAxis)] as Vec2),
       closed: pl.closed,
     }));
+  };
+
+  for (let i = 0; i + 1 < heights.length; i++) {
+    const from = heights[i], to = heights[i + 1];
+    const loops = loopsAt((from + to) / 2);
     if (loops.some((l) => !l.closed)) throw new Error("The scan has open edges: run Auto Repair first");
+    const depths = loops.map((loop, k) => loops.filter((o, j) => j !== k && inside(loop.points[0], o.points)).length);
     const chains: Chain[] = [];
+    const circles: PlanLevel["circles"] = [];
+    const tapers: PlanLevel["tapers"] = [];
+    const used = new Set<number>();
+    // sections near both ends show whether a round boss is drafted
+    let ends: Chain[][] | undefined;
     loops.forEach((loop, k) => {
-      const depth = loops.filter((o, j) => j !== k && inside(loop.points[0], o.points)).length;
-      if (depth % 2 === 1 && loop.points.length >= 8) {
-        const pts = densify(loop, spacing);
-        const fit = fitCircle2D(pts);
-        if (pts.every((p) => Math.abs(Math.hypot(p[0] - fit.center[0], p[1] - fit.center[1]) - fit.radius) < Math.max(0.15, fit.radius * 0.02))) { // worn or noisy bores are a little out of round
-          const same = holes.find((h) => Math.abs(h.to - from) < 1e-6 && Math.abs(h.radius - fit.radius) < 0.1 && Math.hypot(h.center[0] - fit.center[0], h.center[1] - fit.center[1]) < 0.1);
-          if (same) same.to = to;
-          else holes.push({ center: fit.center, radius: fit.radius, from, to });
-          return;
-        }
-      }
-      chains.push(loop);
+      const fit = depths[k] >= 2 && depths[k] % 2 === 0 ? roundLoop(loop, spacing) : null;
+      if (!fit) return;
+      ends ??= [loopsAt(from + 0.15 * (to - from)), loopsAt(from + 0.85 * (to - from))];
+      const [a, b] = ends.map((section) =>
+        section.map((l) => roundLoop(l, spacing)).find((c) => c && Math.hypot(c.center[0] - fit.center[0], c.center[1] - fit.center[1]) < 1 && Math.abs(c.radius - fit.radius) < fit.radius * 0.2),
+      );
+      if (!a || !b || Math.abs(a.radius - b.radius) < 0.3) return;
+      const slope = (b.radius - a.radius) / 0.7;
+      const inner = loops.flatMap((o, j) => (depths[j] === depths[k] + 1 && inside(o.points[0], loop.points) ? [j] : []));
+      // anything nested deeper would need its own boss: leave such a level straight
+      if (inner.some((j) => loops.some((o) => o !== loops[j] && inside(o.points[0], loops[j].points)))) return;
+      tapers.push({ center: fit.center, r0: a.radius - 0.15 * slope, r1: b.radius + 0.15 * slope, inner: inner.map((j) => loops[j]) });
+      [k, ...inner].forEach((j) => used.add(j));
     });
-    if (chains.length) levels.push({ from, to, chains });
+    loops.forEach((loop, k) => {
+      if (used.has(k)) return;
+      const fit = roundLoop(loop, spacing);
+      if (!fit) {
+        chains.push(loop);
+        return;
+      }
+      // a cut through a loop with an island inside (a hub inside a rim) would remove the island too
+      const island = loops.some((o, j) => j !== k && inside(o.points[0], loop.points));
+      if (depths[k] % 2 === 0 || island) circles.push({ ...fit, bore: depths[k] % 2 === 1 });
+      else {
+        const same = holes.find((h) => Math.abs(h.to - from) < 1e-6 && Math.abs(h.radius - fit.radius) < 0.1 && Math.hypot(h.center[0] - fit.center[0], h.center[1] - fit.center[1]) < 0.1);
+        if (same) same.to = to;
+        else holes.push({ ...fit, from, to });
+      }
+    });
+    if (chains.length || circles.length) levels.push({ from, to, chains, circles, tapers });
   }
   if (!levels.length) throw new Error("Could not take sections of this part");
 

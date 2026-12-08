@@ -120,7 +120,8 @@ function sectionHoles(input: MeshData, seg: Segmentation): Hole[] {
     return []; // not a prismatic part
   }
   const { xAxis, yAxis, zAxis } = plan.frame;
-  return plan.holes.map((h) => {
+  const bores = plan.levels.flatMap((l) => l.circles.filter((c) => c.bore).map((c) => ({ ...c, from: l.from, to: l.to })));
+  return [...plan.holes, ...bores].map((h) => {
     const depth = h.to - h.from;
     const center = add(add(scale(xAxis, h.center[0]), scale(yAxis, h.center[1])), scale(zAxis, (h.from + h.to) / 2));
     return { def: { kind: "cylinder", origin: center, axis: zAxis, radius: h.radius, hMin: -depth / 2, hMax: depth / 2 }, diameter: 2 * h.radius, depth, center };
