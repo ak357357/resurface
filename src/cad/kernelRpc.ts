@@ -21,6 +21,7 @@ export const KERNEL_METHODS = [
   "primitiveFace",
   "brepFromPlan",
   "loft",
+  "curves",
   "sweep",
   "boolean",
   "split",

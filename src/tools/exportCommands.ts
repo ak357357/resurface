@@ -2,6 +2,8 @@
 import type { App } from "../app/App";
 import { writeSTLBinary } from "../mesh/io/stl";
 import { saveFile } from "./files";
+import { referenceShapes } from "./referenceExport";
+import type { KernelClient } from "../cad/KernelClient";
 
 function projectName(app: App): string {
   const m = app.doc.ofKind("mesh")[0];
@@ -10,7 +12,7 @@ function projectName(app: App): string {
 
 async function bodyShapes(app: App, visibleOnly = true) {
   const bodies = app.doc.ofKind("body").filter((b) => !visibleOnly || b.visible);
-  if (!bodies.length) throw new Error("There are no visible CAD bodies to export");
+  if (!bodies.length && visibleOnly) throw new Error("There are no visible CAD bodies to export");
   const shapes: { id: number; name: string }[] = [];
   for (const b of bodies) {
     try {
@@ -20,6 +22,19 @@ async function bodyShapes(app: App, visibleOnly = true) {
     }
   }
   return shapes;
+}
+
+/** STEP / IGES content: visible bodies plus visible reference geometry. */
+async function withCadShapes<T>(app: App, write: (k: KernelClient, shapes: { id: number; name: string }[]) => Promise<T>): Promise<T> {
+  const k = await app.getKernel();
+  const bodies = app.doc.ofKind("body").some((b) => b.visible) ? await bodyShapes(app) : [];
+  const refs = await referenceShapes(app, k);
+  try {
+    if (!bodies.length && !refs.length) throw new Error("There is nothing visible to export");
+    return await write(k, [...bodies, ...refs]);
+  } finally {
+    for (const r of refs) void k.release(r.id);
+  }
 }
 
 export async function runExport(app: App, id: string): Promise<void> {
@@ -32,18 +47,12 @@ export async function runExport(app: App, id: string): Promise<void> {
       return;
     }
     case "exportStep": {
-      const text = await app.busy("Exporting STEP", async () => {
-        const k = await app.getKernel();
-        return k.exportSTEP(await bodyShapes(app));
-      });
+      const text = await app.busy("Exporting STEP", () => withCadShapes(app, (k, shapes) => k.exportSTEP(shapes)));
       if (text && (await saveFile(text, `${projectName(app)}.step`, "model/step"))) app.toast("success", "STEP file saved");
       return;
     }
     case "exportIges": {
-      const text = await app.busy("Exporting IGES", async () => {
-        const k = await app.getKernel();
-        return k.exportIGES(await bodyShapes(app));
-      });
+      const text = await app.busy("Exporting IGES", () => withCadShapes(app, (k, shapes) => k.exportIGES(shapes)));
       if (text && (await saveFile(text, `${projectName(app)}.igs`, "model/iges"))) app.toast("success", "IGES file saved");
       return;
     }

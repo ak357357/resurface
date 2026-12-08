@@ -32,6 +32,7 @@ import type {
   ShapeKind,
   StlExportOptions,
   SweepArgs,
+  CurvesArgs,
   TessellateOptions,
   Tessellation,
   TessellationEdge,
@@ -491,6 +492,39 @@ export class OcctKernel implements KernelApi {
       ts.Build(gp.progress());
       if (!ts.IsDone()) throw new Error("sections are incompatible or the loft did not converge");
       return this.keepAndRegister(s, s.add(ts.Shape()));
+    });
+  }
+
+  curves(a: CurvesArgs): ShapeId {
+    return this.run("Reference curves", (s, gp) => {
+      const oc = this.oc;
+      const parts: TopoDS_Shape[] = [];
+      for (const line of a.polylines ?? []) {
+        const pts = line.points.filter((p, i) => i === 0 || length([p[0] - line.points[i - 1][0], p[1] - line.points[i - 1][1], p[2] - line.points[i - 1][2]]) > 1e-6);
+        if (pts.length === 1) {
+          parts.push(s.add(s.add(new oc.BRepBuilderAPI_MakeVertex(gp.pnt(pts[0]))).Vertex()));
+          continue;
+        }
+        if (!pts.length) continue;
+        const mw = s.add(new oc.BRepBuilderAPI_MakeWire());
+        if (line.smooth && pts.length > 2) {
+          const h = s.add(new oc.NCollection_HArray1_gp_Pnt(gp.arrPnt(pts)));
+          const ip = s.add(new oc.GeomAPI_Interpolate(h, false, 1e-7));
+          ip.Perform();
+          if (!ip.IsDone()) throw new Error("curve interpolation failed");
+          mw.Add(s.add(s.add(new oc.BRepBuilderAPI_MakeEdge(s.add(ip.Curve()))).Edge()));
+        } else {
+          const ring = line.closed ? [...pts, pts[0]] : pts;
+          for (let i = 0; i + 1 < ring.length; i++) {
+            if (length([ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1], ring[i + 1][2] - ring[i][2]]) <= 1e-6) continue;
+            mw.Add(s.add(s.add(new oc.BRepBuilderAPI_MakeEdge(gp.pnt(ring[i]), gp.pnt(ring[i + 1]))).Edge()));
+          }
+        }
+        parts.push(s.add(mw.Wire()));
+      }
+      for (const c of a.chains ?? []) parts.push(this.chainWire(s, gp, c.frame, c.segments));
+      if (!parts.length) throw new Error("no curves given");
+      return this.keepAndRegister(s, this.makeCompound(s, parts));
     });
   }
 

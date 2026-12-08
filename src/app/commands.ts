@@ -103,8 +103,8 @@ export const COMMANDS: CommandDef[] = [
   { id: "measure", label: "Measure", icon: Ruler, tab: "analyze", group: "Analysis", tooltip: "Measure distances and angles" },
 
   // Export
-  { id: "exportStep", label: "STEP", icon: FileDown, tab: "export", group: "CAD", tooltip: "Export bodies to STEP (AP214)", requires: ["body"] },
-  { id: "exportIges", label: "IGES", icon: FileOutput, tab: "export", group: "CAD", tooltip: "Export bodies to IGES 5.3", requires: ["body"] },
+  { id: "exportStep", label: "STEP", icon: FileDown, tab: "export", group: "CAD", tooltip: "Export visible bodies and reference geometry to STEP (AP214)" },
+  { id: "exportIges", label: "IGES", icon: FileOutput, tab: "export", group: "CAD", tooltip: "Export visible bodies and reference surfaces to IGES 5.3" },
   { id: "exportStlCad", label: "STL (CAD)", icon: Download, tab: "export", group: "Mesh", tooltip: "Export tessellated bodies as STL", requires: ["body"] },
   { id: "exportStlMesh", label: "STL (Scan)", icon: Download, tab: "export", group: "Mesh", tooltip: "Export the active scan mesh as STL", requires: ["mesh"] },
   { id: "saveProject", label: "Save", icon: Save, tab: "export", group: "Project", tooltip: "Save the project (.rsf)" },

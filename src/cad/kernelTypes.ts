@@ -11,8 +11,7 @@ import type {
   PrimitiveDef,
   Profile2D,
   Vec3,
-  Wire2D,
-} from "../core/types";
+  Wire2D, Segment2D } from "../core/types";
 import type { BrepPlan, FaceKind } from "../convert/brepPlan";
 
 /** Handle of a B-rep shape held in the kernel's registry. */
@@ -90,6 +89,13 @@ export interface SweepArgs {
   solid?: boolean;
   /** Frenet trihedron instead of corrected Frenet (default false) */
   frenet?: boolean;
+}
+
+/** Reference curves for export: 3D polylines (or smooth splines) and exact 2D sketch chains. */
+export interface CurvesArgs {
+  /** one point gives a vertex */
+  polylines?: { points: Vec3[]; closed?: boolean; smooth?: boolean }[];
+  chains?: { frame: Frame; segments: Segment2D[] }[];
 }
 
 export type BooleanOp = "union" | "cut" | "intersect";
@@ -184,6 +190,7 @@ export interface KernelApi {
   /** Shape from a converter B-rep plan (STL → CAD): faces on analytic surfaces, sewn into solids. */
   brepFromPlan(plan: BrepPlan): PlanBuildResult;
   loft(args: LoftArgs): ShapeId;
+  curves(args: CurvesArgs): ShapeId;
   sweep(args: SweepArgs): ShapeId;
   boolean(op: BooleanOp, a: ShapeId, b: ShapeId, opts?: BooleanOptions): ShapeId;
   split(a: ShapeId, tool: ShapeId): ShapeId;
