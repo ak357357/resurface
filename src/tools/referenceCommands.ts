@@ -1,7 +1,8 @@
 /** Primitive extraction from the current triangle selection (QuickSurface "Primitives"). */
 import type { App } from "../app/App";
 import { newId } from "../core/document";
-import type { PrimitiveEntity } from "../core/entities";
+import type { PrimitiveEntity, RefLineEntity } from "../core/entities";
+import { axisOf } from "../fit/reference";
 import type { FitResult, PrimitiveDef } from "../core/types";
 import { detectBestPrimitive, fitPrimitive, ransacPrimitive, type PrimitiveKind } from "../fit/primitives";
 
@@ -68,6 +69,19 @@ export async function fitFromSelection(app: App, cmd: string): Promise<void> {
       meshId: e.id,
       displaySize: planeDisplaySize(def, pos, verts),
     });
+    // cylinders and cones get their centre axis straight away
+    if (def.kind === "cylinder" || def.kind === "cone") {
+      const ext = (def.hMax - def.hMin) * 0.2 + 1;
+      app.doc.add<RefLineEntity>({
+        id: newId("l"),
+        kind: "refline",
+        name: app.doc.uniqueName(`${entity.name} axis`),
+        visible: true,
+        def: axisOf(def),
+        tMin: def.hMin - ext,
+        tMax: def.hMax + ext,
+      });
+    }
     rt.clearSelection();
     app.setActiveEntity(entity.id);
     const extra =

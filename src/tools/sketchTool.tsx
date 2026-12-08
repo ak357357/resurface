@@ -20,6 +20,7 @@ import {
   deleteEntities, deletePoint, entityToSegments, findNearest, getEntity, getPoint, indexSketch, isDimension, measure,
   validateConstraint, type Constraint, type DimensionConstraint, type Sketch, ensureOrigin, mergePoints, ORIGIN_ID,
 } from "../sketch/model";
+import { roundDimensions } from "../sketch/roundDims";
 import { solveSketch } from "../sketch/solver";
 import { Tool, type ToolPointerEvent } from "./Tool";
 import { lazy } from "../app/lazy";
@@ -296,6 +297,7 @@ interface SketchEditState {
   conflicting: string[];
   filletRadius: number;
   autoTol: number;
+  roundStep: number;
   clipMesh: boolean;
   showSection: boolean;
   construction: boolean;
@@ -380,6 +382,7 @@ class SketchEditTool extends Tool<SketchEditState> {
       conflicting: [],
       filletRadius: 2,
       autoTol: 0.1,
+      roundStep: 0.5,
       clipMesh: true,
       showSection: true,
       snapSection: true,
@@ -1002,6 +1005,15 @@ class SketchEditTool extends Tool<SketchEditState> {
     });
   }
 
+  roundAll() {
+    let result = { changed: 0, maxShift: 0 };
+    this.edit("Round dimensions", (s) => {
+      result = roundDimensions(s, this.s.roundStep);
+    });
+    if (this.s.status !== "ok") this.app.toast("error", "The rounded sizes conflict with the constraints. Press Ctrl+Z to undo.");
+    else this.app.toast("info", result.changed ? `Rounded ${result.changed} dimensions (largest change ${result.maxShift.toFixed(3)} mm)` : "Nothing to round");
+  }
+
   toggleConstruction() {
     const ids = this.s.selection.filter((id) => getEntity(this.sketch, id));
     if (!ids.length) return;
@@ -1211,6 +1223,14 @@ class SketchEditTool extends Tool<SketchEditState> {
           <div style={{ height: 8 }} />
           <Stats rows={[statusRow, ["Entities", int(sk.entities.length)], ["Constraints", int(geo.length)]]} />
           {st.conflicting.length > 0 && <div className="note err" style={{ marginTop: 6 }}>Conflicting constraints are shown in red — delete one of them.</div>}
+        </Section>
+        <Section title="Round sizes">
+          <Field label="Round to">
+            <NumberInput value={st.roundStep} unit="mm" min={0.01} step={0.1} onChange={(roundStep) => this.set({ roundStep })} />
+          </Field>
+          <button className="btn small" disabled={!sk.entities.length} onClick={() => this.roundAll()}>
+            Round dimensions
+          </button>
         </Section>
         {dims.length > 0 && (
           <Section title="Dimensions">
