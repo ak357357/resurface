@@ -2,7 +2,8 @@
 import type { MeshData, Segment2D, Vec2 } from "../core/types";
 import { drawSketch, type Drawing } from "./drawing";
 import type { DxfLayer, DxfText } from "./dxf";
-import { autoSketch, fitCircle2D } from "./fit2d";
+import { autoSketch, circleThrough, fitCircle2D } from "./fit2d";
+import { sampleSegment } from "./geom2d";
 import { densify } from "./halfProfile";
 import { entityToSegments } from "./model";
 import { projectView, type Chain2, type ViewDirection } from "./projection";
@@ -13,32 +14,86 @@ const VIEWS: Record<"front" | "top" | "left", ViewDirection> = {
   left: { u: [0, -1, 0], v: [0, 0, 1], w: [-1, 0, 0] },
 };
 
-/** Polylines of a view as lines, arcs and circles. */
-function toSegments(chains: Chain2[], tol: number): Segment2D[] {
+const boundsOf = (pts: Vec2[]): { min: Vec2; max: Vec2 } => {
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  for (const p of pts)
+    for (const i of [0, 1] as const) {
+      min[i] = Math.min(min[i], p[i]);
+      max[i] = Math.max(max[i], p[i]);
+    }
+  return { min, max };
+};
+
+/** A closed chain is a full circle only when it really goes round one that is no bigger than itself. */
+function fullCircle(points: Vec2[], tol: number): { center: Vec2; radius: number } | null {
+  const fit = fitCircle2D(points);
+  if (!fit || fit.stats.maxAbs > tol * 3) return null;
+  // a flat sliver (out and back along one edge) fits a huge circle within tolerance
+  const { min, max } = boundsOf(points);
+  if (fit.radius > 0.55 * Math.max(max[0] - min[0], max[1] - min[1])) return null;
+  const angles = points.map((p) => Math.atan2(p[1] - fit.center[1], p[0] - fit.center[0])).sort((a, b) => a - b);
+  const gap = angles.reduce((m, a, i) => Math.max(m, (angles[(i + 1) % angles.length] - a + 2 * Math.PI) % (2 * Math.PI)), 0);
+  return gap < Math.PI / 2 ? { center: fit.center, radius: fit.radius } : null;
+}
+
+/** An arc that bulges no more than the noise is a straight edge: as an arc its centre is far outside the part. */
+function flatten(g: Segment2D, tol: number, size: number): Segment2D {
+  if (g.type !== "arc") return g;
+  const dx = g.end[0] - g.start[0], dy = g.end[1] - g.start[1], chord = Math.hypot(dx, dy);
+  const bulge = chord ? Math.abs((g.mid[0] - g.start[0]) * dy - (g.mid[1] - g.start[1]) * dx) / chord : Infinity;
+  const c = circleThrough(g.start, g.mid, g.end);
+  const radius = c ? Math.hypot(c[0] - g.start[0], c[1] - g.start[1]) : Infinity;
+  return bulge <= tol || (radius > size && bulge <= 3 * tol) ? { type: "line", a: g.start, b: g.end } : g;
+}
+
+/** Polylines of a view as lines, arcs and circles. `size` is the diagonal of the view. */
+export function toSegments(chains: Chain2[], tol: number, size?: number): Segment2D[] {
   const out: Segment2D[] = [];
   const circles: { center: Vec2; radius: number }[] = [];
+  if (size === undefined) {
+    const all = boundsOf(chains.flatMap((c) => c.points));
+    size = Math.hypot(all.max[0] - all.min[0], all.max[1] - all.min[1]);
+  }
   for (const c of chains) {
     if (c.points.length < 2) continue;
     if (c.points.length === 2) {
       out.push({ type: "line", a: c.points[0], b: c.points[1] });
       continue;
     }
-    const round = c.closed && c.points.length >= 12 ? fitCircle2D(c.points) : null;
-    if (round && round.stats.maxAbs <= tol * 3) {
+    const round = c.closed && c.points.length >= 12 ? fullCircle(c.points, tol) : null;
+    if (round) {
       // top and bottom edge of a hole fall on the same circle
       if (circles.some((k) => Math.hypot(k.center[0] - round.center[0], k.center[1] - round.center[1]) < tol * 5 && Math.abs(k.radius - round.radius) < tol * 5)) continue;
       circles.push(round);
       out.push({ type: "circle", center: round.center, radius: round.radius });
       continue;
     }
+    let fitted: Segment2D[] | null = null;
     try {
       const sk = autoSketch(densify(c, tol * 20), { tolerance: tol, closed: c.closed, tangentConstraints: false, solve: false });
-      for (const e of sk.entities) out.push(...entityToSegments(sk, e));
+      fitted = sk.entities.flatMap((e) => entityToSegments(sk, e)).map((g) => flatten(g, tol, size));
     } catch {
-      for (let i = 1; i < c.points.length; i++) out.push({ type: "line", a: c.points[i - 1], b: c.points[i] });
+      /* drawn as it is, below */
     }
+    // safety net: a fitted curve may never leave the chain it was fitted to
+    const { min, max } = boundsOf(c.points);
+    const inside = (p: Vec2) => p[0] >= min[0] - 3 * tol && p[0] <= max[0] + 3 * tol && p[1] >= min[1] - 3 * tol && p[1] <= max[1] + 3 * tol;
+    if (fitted?.length && fitted.every((g) => sampleSegment(g, { chordTol: tol, maxSegments: 360 }).every(inside))) out.push(...fitted);
+    else for (let i = 1; i < c.points.length + (c.closed ? 1 : 0); i++) out.push({ type: "line", a: c.points[i - 1], b: c.points[i % c.points.length] });
   }
   return out;
+}
+
+function viewBounds(mesh: MeshData, view: ViewDirection): { min: Vec2; max: Vec2 } {
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  const P = mesh.positions;
+  for (const v of mesh.indices)
+    [view.u, view.v].forEach((d, k) => {
+      const h = P[3 * v] * d[0] + P[3 * v + 1] * d[1] + P[3 * v + 2] * d[2];
+      min[k] = Math.min(min[k], h);
+      max[k] = Math.max(max[k], h);
+    });
+  return { min, max };
 }
 
 export interface SheetInfo {
@@ -66,8 +121,12 @@ export function buildSheet(mesh: MeshData, info: SheetInfo): DxfLayer[] {
 
   const views = (["front", "top", "left"] as const).map((name) => {
     const lines = projectView(mesh, VIEWS[name]);
-    const segments = toSegments(lines.visible, tol);
+    // the true extents of the model in this view: overall sizes never come from fitted curves
+    const bounds = viewBounds(mesh, VIEWS[name]);
+    const size = Math.hypot(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1]);
+    const segments = toSegments(lines.visible, tol, size);
     const drawing = drawSketch(segments, [], {
+      bounds,
       textHeight,
       holes: name === "top",
       // each overall size once: width and height on the front view, depth on the others
@@ -75,7 +134,7 @@ export function buildSheet(mesh: MeshData, info: SheetInfo): DxfLayer[] {
       height: name !== "left",
     });
     if (!drawing) throw new Error("A view of the model came out empty");
-    return { name, segments, hidden: toSegments(lines.hidden, tol), drawing };
+    return { name, segments, hidden: toSegments(lines.hidden, tol, size), drawing };
   });
   const [front, top, left] = views;
   const gap = 14 / scale;

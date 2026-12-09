@@ -83,6 +83,8 @@ export interface DrawingOptions {
   /** overall sizes */
   width?: boolean;
   height?: boolean;
+  /** true extents of the part in this view, for the overall sizes (default: the extents of the segments) */
+  bounds?: { min: Vec2; max: Vec2 };
 }
 
 /** More holes than this and their position dimensions only clutter the sheet. */
@@ -148,15 +150,17 @@ export function drawSketch(segments: Segment2D[], radiusArcs: Segment2D[] = [], 
       }
     }
   // overall width and height, outermost
-  if (opts.width !== false) dimensions.push({ kind: "linear", axis: 0, p1: min, p2: [max[0], min[1]], line: min[1] - outer[0] });
-  if (opts.height !== false) dimensions.push({ kind: "linear", axis: 1, p1: min, p2: [min[0], max[1]], line: min[0] - outer[1] });
+  const whole = opts.bounds ?? { min, max };
+  const [low, high] = [whole.min, whole.max];
+  if (opts.width !== false) dimensions.push({ kind: "linear", axis: 0, p1: low, p2: [high[0], low[1]], line: Math.min(min[1], low[1]) - outer[0] });
+  if (opts.height !== false) dimensions.push({ kind: "linear", axis: 1, p1: low, p2: [low[0], high[1]], line: Math.min(min[0], low[0]) - outer[1] });
 
   return {
     dimensions,
     centreLines,
     centreCircles: pitch.map((p) => ({ center: p.center, radius: p.radius })),
     textHeight,
-    min: [min[0] - outer[1] - step, min[1] - outer[0] - step],
-    max: [max[0] + step * 2, max[1] + step],
+    min: [Math.min(min[0], low[0]) - outer[1] - step, Math.min(min[1], low[1]) - outer[0] - step],
+    max: [Math.max(max[0], high[0]) + step * 2, Math.max(max[1], high[1]) + step],
   };
 }
