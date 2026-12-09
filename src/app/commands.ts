@@ -111,6 +111,7 @@ export const COMMANDS: CommandDef[] = [
   // Analyze
   { id: "deviation", label: "Deviation", icon: Activity, tab: "analyze", group: "Analysis", tooltip: "Colour map of distances between the CAD model and the scan", requires: ["mesh"] },
   { id: "curvatureMap", label: "Curvature", icon: Palette, tab: "analyze", group: "Analysis", tooltip: "Colour the scan by curvature", requires: ["mesh"] },
+  { id: "wallThickness", label: "Wall Thickness", icon: Layers, tab: "analyze", group: "Analysis", tooltip: "Colour the scan by wall thickness: find thin walls", requires: ["mesh"] },
   { id: "measure", label: "Measure", icon: Ruler, tab: "analyze", group: "Analysis", tooltip: "Measure distances and angles" },
 
   // Export

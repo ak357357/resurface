@@ -208,6 +208,7 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       // ------------------------------------------------------------- analyze
       case "deviation":
       case "curvatureMap":
+      case "wallThickness":
       case "measure": {
         const m = await import("./analysisTools");
         return await m.startAnalysisTool(app, id);

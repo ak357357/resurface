@@ -354,6 +354,165 @@ class DeviationTool extends Tool<DeviationState> {
 }
 
 // ---------------------------------------------------------------------------
+// Wall thickness
+// ---------------------------------------------------------------------------
+
+interface WallState {
+  /** thinnest wall that is still fine, mm */
+  minWall: number;
+  /** thickness shown in the coolest colour, mm */
+  range: number;
+  running: boolean;
+  below: number | null;
+  thinnest: number | null;
+}
+
+class WallThicknessTool extends Tool<WallState> {
+  id = "wallThickness";
+  label = "Wall Thickness";
+  hint = "Thickness of the scan from one surface to the one behind it. Red = thin, blue = thick, grey = no wall found.";
+  okLabel: string | null = null;
+  private meshId: string;
+  private values: Float32Array | null = null;
+  private marks = new Overlay(this.app);
+
+  constructor(app: App) {
+    super(app, { minWall: 2, range: 10, running: false, below: null, thinnest: null });
+    const m = app.activeMesh();
+    if (!m) throw new Error("Import a mesh first");
+    this.meshId = m.id;
+  }
+
+  activate() {
+    void this.run();
+  }
+
+  async run() {
+    const mesh = this.app.doc.get<MeshEntity>(this.meshId)?.mesh;
+    if (!mesh) return;
+    this.set({ running: true });
+    try {
+      const nv = mesh.positions.length / 3;
+      const parts = Math.max(1, Math.min(compute.size, Math.ceil(nv / 50000)));
+      const step = Math.ceil(nv / parts);
+      const jobs: Promise<Float32Array>[] = [];
+      for (let i = 0; i < parts; i++) jobs.push(compute.run<Float32Array>("wallThickness", { mesh, start: i * step, end: Math.min(nv, (i + 1) * step) }));
+      const res = await this.app.busy("Measuring wall thickness", () => Promise.all(jobs));
+      if (!res) return;
+      const values = new Float32Array(nv);
+      let o = 0;
+      for (const r of res) {
+        values.set(r, o);
+        o += r.length;
+      }
+      this.values = values;
+      this.set({ range: Math.max(this.s.minWall * 2, Number((robustRange(values, 0.5) * 2).toPrecision(2))) });
+      this.apply();
+    } finally {
+      this.set({ running: false });
+    }
+  }
+
+  private apply() {
+    const v = this.values;
+    if (!v) return;
+    const { minWall, range } = this.s;
+    let n = 0, below = 0, thinnest = Infinity;
+    // thin walls get the hot end of the ramp; anything under the minimum wall is fully hot
+    const hot = new Float32Array(v.length);
+    for (let i = 0; i < v.length; i++) {
+      const t = v[i];
+      if (!Number.isFinite(t)) {
+        hot[i] = NaN;
+        continue;
+      }
+      n++;
+      if (t < minWall) below++;
+      if (t < thinnest) thinnest = t;
+      hot[i] = t < minWall ? range : Math.max(0, range - t);
+    }
+    this.set({ below: n ? below / n : null, thinnest: n ? thinnest : null });
+    this.app.sync?.view<MeshView>(this.meshId)?.updateMapColors(sequentialColors(hot, range));
+    this.app.ui.patch({
+      legend: {
+        title: "Wall thickness (mm)",
+        min: range,
+        max: 0,
+        stats: n ? [`Thinnest ${thinnest.toFixed(2)} mm`, `Under ${minWall} mm: ${percent(below / n)}`] : ["No wall found"],
+      },
+    });
+  }
+
+  private showThinnest() {
+    const v = this.values, mesh = this.app.doc.get<MeshEntity>(this.meshId)?.mesh;
+    if (!v || !mesh) return;
+    let best = -1;
+    for (let i = 0; i < v.length; i++) if (Number.isFinite(v[i]) && (best < 0 || v[i] < v[best])) best = i;
+    if (best < 0) return;
+    const at: Vec3 = [mesh.positions[3 * best], mesh.positions[3 * best + 1], mesh.positions[3 * best + 2]];
+    this.marks.clear();
+    this.marks.add(pointSprites(new Float32Array(at), "#ffffff", 10));
+    this.marks.label(`Thinnest ${v[best].toFixed(2)} mm`, at);
+  }
+
+  onPointerDown(e: ToolPointerEvent): boolean {
+    const mesh = this.app.doc.get<MeshEntity>(this.meshId)?.mesh;
+    if (e.button !== 0 || !this.values || !mesh) return false;
+    const hit = e.pick();
+    if (!hit) return false;
+    let best = -1, near = Infinity;
+    const P = mesh.positions;
+    for (let i = 0; i < P.length; i += 3) {
+      const d = (P[i] - hit.point[0]) ** 2 + (P[i + 1] - hit.point[1]) ** 2 + (P[i + 2] - hit.point[2]) ** 2;
+      if (d < near) [near, best] = [d, i / 3];
+    }
+    if (best < 0) return true;
+    const t = this.values[best];
+    this.marks.clear();
+    this.marks.add(pointSprites(new Float32Array([P[3 * best], P[3 * best + 1], P[3 * best + 2]]), "#ffffff", 10));
+    this.marks.label(Number.isFinite(t) ? `${t.toFixed(2)} mm` : "no wall found", [P[3 * best], P[3 * best + 1], P[3 * best + 2]]);
+    return true;
+  }
+
+  renderPanel() {
+    const s = this.s;
+    return (
+      <>
+        <Section title="Wall thickness">
+          <Field label="Minimum wall">
+            <NumberInput value={s.minWall} unit="mm" min={0.01} step={0.1} onChange={(minWall) => { this.set({ minWall }); this.apply(); }} />
+          </Field>
+          <Field label="Scale up to">
+            <NumberInput value={s.range} unit="mm" min={0.1} step={0.5} onChange={(range) => { this.set({ range }); this.apply(); }} />
+          </Field>
+          <button className="btn small" onClick={() => void this.run()} disabled={s.running}>
+            Recompute
+          </button>
+        </Section>
+        <Section title="Result">
+          <Stats
+            rows={[
+              ["Thinnest wall", s.thinnest === null ? "–" : mm(s.thinnest, 3), s.thinnest !== null && s.thinnest < s.minWall ? "bad" : "good"],
+              ["Under minimum", s.below === null ? "–" : percent(s.below), s.below ? "warn" : "good"],
+            ]}
+          />
+          <button className="btn small" onClick={() => this.showThinnest()} disabled={s.thinnest === null}>
+            Show thinnest point
+          </button>
+          <div className="note">Click on the part to read the thickness there. It is measured straight in, against the surface normal, so sharp edges can read thinner than they are.</div>
+        </Section>
+      </>
+    );
+  }
+
+  deactivate() {
+    this.marks.dispose();
+    resetMeshColors(this.app, this.meshId);
+    this.app.ui.patch({ legend: null });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Curvature map
 // ---------------------------------------------------------------------------
 
@@ -552,6 +711,7 @@ export function startAnalysisTool(app: App, id: string): void {
   const map: Record<string, ToolClass> = {
     deviation: DeviationTool,
     curvatureMap: CurvatureTool,
+    wallThickness: WallThicknessTool,
     measure: MeasureTool,
   };
   const T = map[id];

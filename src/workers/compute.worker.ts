@@ -109,6 +109,32 @@ const jobs: Record<string, Job> = {
     index.dispose();
     return out;
   },
+  /**
+   * Wall thickness at the vertices start..end: a ray goes from each vertex into the material
+   * (against its normal) and the distance to the first surface it meets is the thickness.
+   * NaN where nothing is hit (open scans, one-sided surfaces).
+   */
+  async wallThickness({ mesh, start, end }: { mesh: MeshData; start: number; end: number }, progress) {
+    const { MeshSpatialIndex } = await import("../mesh/spatial");
+    const index = new MeshSpatialIndex(mesh);
+    const normals = mesh.normals;
+    const out = new Float32Array(end - start);
+    const eps = 1e-3;
+    for (let i = 0; i < out.length; i++) {
+      const v = start + i;
+      const n: [number, number, number] = normals ? [-normals[3 * v], -normals[3 * v + 1], -normals[3 * v + 2]] : [0, 0, 0];
+      if (!(Math.hypot(...n) > 0.5)) {
+        out[i] = NaN;
+        continue;
+      }
+      const o: [number, number, number] = [mesh.positions[3 * v] + n[0] * eps, mesh.positions[3 * v + 1] + n[1] * eps, mesh.positions[3 * v + 2] + n[2] * eps];
+      const hit = index.raycast(o, n);
+      out[i] = hit ? hit.distance + eps : NaN;
+      if ((i & 16383) === 0) progress(i / out.length);
+    }
+    index.dispose();
+    return out;
+  },
   async curvature({ mesh, kind }: { mesh: MeshData; kind: "mean" | "signedMean" | "rms" | "max" }) {
     const { vertexCurvature, smoothVertexScalar } = await import("../mesh/curvature");
     return smoothVertexScalar(mesh, vertexCurvature(mesh, { kind }), 1);
