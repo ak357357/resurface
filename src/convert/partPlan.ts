@@ -384,6 +384,37 @@ function ends(plan: FeaturePlan, list: Slice[], step: number, first: number, las
   return [snap(list[first].h - step / 2), snap(list[last].h + step / 2)];
 }
 
+/**
+ * The part of a level over which the outline really is cut away: the unbroken run around the middle
+ * where at least a quarter of the area missing there (from a full circle) is still missing.
+ */
+function trimmedSpan(mesh: MeshData, plan: FeaturePlan, list: Slice[], from: number, to: number, full: number): [number, number] {
+  const missing = (s: Slice) => {
+    const loop = outerLoop(s);
+    return loop ? full - area(loop) : 0;
+  };
+  const inLevel = list.filter((s) => s.h > from && s.h < to);
+  if (inLevel.length < 3) return [from, to];
+  const middle = (from + to) / 2;
+  const start = inLevel.reduce((best, s, i) => (Math.abs(s.h - middle) < Math.abs(inLevel[best].h - middle) ? i : best), 0);
+  const limit = 0.25 * missing(inLevel[start]);
+  if (!(limit > 0)) return [from, to];
+  const end = (step: 1 | -1, whole: number): number => {
+    let i = start;
+    while (inLevel[i + step] && missing(inLevel[i + step]) >= limit) i += step;
+    const out = inLevel[i + step];
+    if (!out) return whole;
+    let inside = inLevel[i].h, outside = out.h;
+    while (Math.abs(outside - inside) > 0.02) {
+      const h = (inside + outside) / 2;
+      if (missing(sliceAt(mesh, plan, h)) >= limit) inside = h;
+      else outside = h;
+    }
+    return (inside + outside) / 2;
+  };
+  return [end(-1, from), end(1, to)];
+}
+
 /** Round holes off the axis, followed from section to section. */
 function scanHoles(plan: FeaturePlan, list: Slice[], step: number, center: Vec2, spacing: number): PlanHole[] {
   type Found = { center: Vec2; radius: number };
@@ -665,9 +696,13 @@ export function planPart(input: MeshData): PartPlan {
     const low = mid.reduce((m, p) => Math.min(m, radius(p)), Infinity);
     const constant = found.every((loop, i) => Math.abs(area(loop) / area(mid) - 1) < 0.02 && Math.abs(reach[i] - reach[1]) < 0.5);
     if (!constant || reach[1] - low < Math.max(1, reach[1] * 0.06)) continue;
+    // a keyway need not run the whole level: three samples can all fall inside it
+    const [from, to] = trimmedSpan(mesh, plan, list, l.from, l.to, Math.PI * reach[1] ** 2);
+    const short = from > l.from || to < l.to;
     const sketch = outlineSketch([{ points: mid, closed: true }], spacing, 0.1);
     addCircle(sketch, addPoint(sketch, center), reach[1] + 1);
-    steps.push({ op: "cut", name: "Trim outline", frame: frameAt(plan, l.from), sketch, feature: { type: "extrude", distance: l.to - l.from } });
+    // the cut ends square, also where the scan has a rounded keyway end
+    steps.push({ op: "cut", name: short ? "Trim outline (check end shape)" : "Trim outline", frame: frameAt(plan, from), sketch, feature: { type: "extrude", distance: to - from } });
   }
 
   // holes and non-round pockets that do not turn about the axis
