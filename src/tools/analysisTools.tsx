@@ -226,7 +226,7 @@ class DeviationTool extends Tool<DeviationState> {
         min: -s.range,
         max: s.range,
         tolerance: s.tolerance,
-        stats: st ? [`RMS ${st.rms.toFixed(3)} mm`, `In tolerance ${percent(st.within)}`, `Beyond max distance ${percent(st.beyond)}`] : undefined,
+        stats: st ? [`RMS ${st.rms.toFixed(3)} mm`, `In tolerance ${percent(st.within)}`, `Beyond ${s.maxDistance} mm: ${percent(st.beyond)}`] : undefined,
       },
     });
   }

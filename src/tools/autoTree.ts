@@ -93,7 +93,8 @@ export async function autoTreeCommand(app: App): Promise<void> {
       const problem = modelProblem(check, info.solids);
       if (problem) {
         const name = app.doc.get(bodyId)!.name;
-        app.doc.annotate(bodyId, { name: app.doc.uniqueName(`${name} (${problem.tag})`) });
+        // right after the step number: the model tree cuts long names off
+        app.doc.annotate(bodyId, { name: app.doc.uniqueName(name.replace(/^(\d+\. )?/, `$1(${problem.tag}) `)) });
         app.toast("error", `${summary} ${problem.text}${notModelled}`, 15000);
       } else {
         const advice = diff < 8 ? "Check with Deviation." : "This is a rough tree: check with Deviation, and model the odd faces by hand or use Autosurface.";
