@@ -165,7 +165,8 @@ asks first, and the next start offers to restore. The copy is a safety net, not 
 ### Sections to sketch and DXF
 
 *Sketch → 2D Sketch* and *Sketch → Sections* convert each cut into lines, arcs and circles
-(*Auto sketch*, tolerance 0.1 mm by default). Round holes become single circles with a diameter
+(*Auto sketch*; the tolerance starts at 0.1 mm, or about five times the scan noise on a rough scan,
+up to 0.5 mm). Round holes become single circles with a diameter
 dimension; radius dimensions on arcs are optional. *Export → DXF* writes the visible sketches in
 millimetres, each in its own plane's X/Y with one layer per sketch. STEP and IGES carry the same
 curves in 3D. The plain DXF has no dimensions.
@@ -187,9 +188,11 @@ sections and material are for you to add.
 ### Small helpers
 
 - **Units / scale** (*Mesh → Units*): fix a scan that came in inches or metres.
-- **Hole table**: after *Detect holes*, with *Save CSV*.
+- **Hole table**: after *Detect holes*, with *Save CSV*. A Note column gives counterbores and
+  countersinks.
 - **Sketch dimensions**: pick a line, click empty space and type the length; click a label to edit.
-- **Deviation**: click the scan to read the gap there, or *Show worst point*.
+- **Deviation**: click the scan to read the gap there, or *Show worst point*. All points count in the
+  statistics; *Max distance* only turns far points grey, and their share is shown.
 - Long scan calculations can be cancelled, and **Help** in the top bar lists the usual steps.
 
 ### Auto Tree
@@ -204,8 +207,11 @@ sections and material are for you to add.
 4. Other holes, key slots and pockets are added as cuts. Each step gets its reference plane.
 5. Each extruded boss merges into the body as one feature; there are no separate combine steps.
 
-The result is listed under **Design steps** in the model tree, and a message gives the volume
-difference from the scan. Check the shape with *Analyze → Deviation*.
+The result is listed under **Design steps** in the model tree. Auto Tree then compares the finished
+body with the scan: if parts of the scan are far from it, or it fell into separate solids, you get an
+error message and the last body is named `(check: ...)`. Otherwise the message gives the volume
+difference. Check the shape with *Analyze → Deviation* either way: passing this check is not an
+inspection, and small features can still be missing.
 
 On a 2.2 million triangle scan of a cam gear (Artec 3D sample) it found a mixed part with 44
 teeth and built a revolve, one patterned tooth cut, six holes and a key slot in about 36 s. 98%
@@ -214,6 +220,8 @@ of sampled scan points lay within 0.2 mm of the solid; the largest gap was about
 Limits:
 
 - Patterns are found for round holes (circular, linear, mirrored) and gear teeth only.
+- Holes drilled from the side (across the main direction) are not modelled, and countersinks are not
+  cut (the message counts them). Rounded keyway ends are cut square.
 - Parts without clear flat faces, and organic shapes, are not supported.
 - Some fillets near gear teeth are replaced by straight chords.
 - Curved faces on extruded parts show as small steps. On a motorcycle triple clamp scan (Artec 3D
@@ -234,12 +242,12 @@ Limits:
 
 | Tool | Where | What it does |
 | --- | --- | --- |
-| **Detect Holes** | Reference | Hole diameters and depths, metric thread sizes and bolt circles (PCD). |
+| **Detect Holes** | Reference | Hole diameters and depths, counterbore and countersink notes, metric thread sizes (CSV) and bolt circles (PCD). |
 | **Auto Helix** | Reference | A helix curve (radius, pitch, turns, hand) from a scanned spring or thread. Select its surface first. |
 | **Turned Profile** | Reference | The half profile of a shaft or bush about a selected axis, as a sketch ready to revolve. |
 | **Convert** | Sketch editor | Projects a body edge into the sketch (SolidWorks *Convert Entities*). |
 | **Round sizes** | Sketch editor | Rounds measured dimensions to practical values. |
-| **Auto Repair** | Mesh | Welds cracks, removes degenerate triangles, fixes normals and closes holes. |
+| **Auto Repair** | Mesh | Welds cracks, removes degenerate triangles, fixes normals and closes holes. Asks before closing large openings. |
 
 ## All features
 

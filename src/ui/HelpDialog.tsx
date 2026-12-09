@@ -1,12 +1,12 @@
 /** Short how-to in Tanglish (Tamil in English letters). */
 const STEPS: [string, string][] = [
   ["1. Scan import", "Mesh → Import (STL / OBJ / PLY). Size thappa irundha Mesh → Units-la inch / m select pannunga."],
-  ["2. Clean pannunga", "Mesh → Auto Repair. Romba periya file-na Reduce."],
+  ["2. Clean pannunga", "Mesh → Auto Repair. Periya opening irundha ketkum: adhu nijamaana bore-na Cancel pannunga, open-a irukkum. Romba periya file-na Reduce."],
   ["3. Nera nikka vainga", "Align → Auto Align. Thappa ninna Ctrl+Z, appuram Object Align."],
   ["4. Size theriyanum-na", "Reference → Holes: hole Ø, depth, position table (Excel CSV). Analyze → Measure: rendu point naduvula alavu."],
   ["5. Sketch + dimension", "Sketch → 2D Sketch: cut panna odane line / circle varum. Dimension tool-la line-a click panni, veliya click pannunga."],
-  ["6. 3D model", "Machined part: Model → Auto Tree. Illana Extrude / Revolve / Fillet Wizard: face-a click pannunga. Curved part: Freeform → Autosurface."],
-  ["7. Sariya irukka?", "Analyze → Deviation. Color mela click pannina andha idathoda error theriyum."],
+  ["6. 3D model", "Machined part: Model → Auto Tree. Illana Extrude / Revolve / Fillet Wizard: face-a click pannunga. Curved part: Freeform → Autosurface. Auto Tree warning-a kandippa padinga: 'check' nu body peru-la vandha tree thappu irukku. Side-la potta hole-um countersink-um model aagadhu."],
+  ["7. Sariya irukka?", "Analyze → Deviation. Color mela click pannina andha idathoda error theriyum. 'Beyond max distance' 0 illana romba dhooramaana point irukku."],
   ["8. Veliya edunga", "Export → STEP (SolidWorks), DXF, Drawing DXF (dimension-oda). Visible-a irukkuradhu mattum pogum."],
 ];
 
