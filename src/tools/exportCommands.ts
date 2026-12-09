@@ -3,6 +3,9 @@ import type { App } from "../app/App";
 import { writeSTLBinary } from "../mesh/io/stl";
 import { saveFile } from "./files";
 import { referenceShapes } from "./referenceExport";
+import { writeDxf } from "../sketch/dxf";
+import { extractProfiles } from "../sketch/profiles";
+import { simplifyPolyline } from "../sketch/simplify";
 import type { KernelClient } from "../cad/KernelClient";
 
 function projectName(app: App): string {
@@ -49,6 +52,19 @@ export async function runExport(app: App, id: string): Promise<void> {
     case "exportStep": {
       const text = await app.busy("Exporting STEP", () => withCadShapes(app, (k, shapes) => k.exportSTEP(shapes)));
       if (text && (await saveFile(text, `${projectName(app)}.step`, "model/step"))) app.toast("success", "STEP file saved");
+      return;
+    }
+    case "exportDxf": {
+      const layers = app.doc.ofKind("sketch").filter((e) => e.visible).map((e) => {
+        const { profile, openWires } = extractProfiles(e.sketch);
+        const segments = [...profile.loops.flat(), ...openWires.flatMap((w) => w.segments)];
+        // a section that has not been sketched yet goes out as polylines
+        const polylines = segments.length ? [] : e.sections.map((s) => ({ points: simplifyPolyline(s.points), closed: s.closed }));
+        return { name: e.name, segments, polylines };
+      }).filter((l) => l.segments.length || l.polylines.length);
+      if (!layers.length) throw new Error("There are no visible sketches to export");
+      if (await saveFile(writeDxf(layers), `${projectName(app)}.dxf`, "application/dxf"))
+        app.toast("success", `DXF saved: ${layers.length} sketch${layers.length > 1 ? "es, one layer each" : ""}`);
       return;
     }
     case "exportIges": {

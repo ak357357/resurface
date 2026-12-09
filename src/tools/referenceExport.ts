@@ -19,8 +19,10 @@ function curvesOf(e: Entity): CurvesArgs | null {
       return { polylines: e.curves.map((c) => ({ points: e.helix ? c.points : simplifyPolyline(c.points), closed: c.closed, smooth: e.helix })) };
     case "sketch": {
       const { profile, openWires } = extractProfiles(e.sketch);
+      // once the section has been sketched, export the clean geometry only
+      const raw = profile.loops.length || openWires.length ? [] : e.sections;
       return {
-        polylines: e.sections.map((sec) => ({ points: simplifyPolyline(sec.points).map((p) => frameToWorld(e.frame, p)), closed: sec.closed })),
+        polylines: raw.map((sec) => ({ points: simplifyPolyline(sec.points).map((p) => frameToWorld(e.frame, p)), closed: sec.closed })),
         chains: [...profile.loops, ...openWires.map((w) => w.segments)].map((segments) => ({ frame: e.frame, segments })),
       };
     }

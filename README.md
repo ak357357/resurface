@@ -150,6 +150,14 @@ sizes (12, 16, D30, D15, R2.5). On the crankshaft scan the Revolve wizard read t
 D79.4 to D79.5 and the crank pins as D63.5. Rounded or cast faces can give a short height: check the
 preview and edit the feature afterwards. The first click on a large scan takes 10 to 20 s.
 
+### Sections to sketch and DXF
+
+*Sketch → 2D Sketch* and *Sketch → Sections* convert each cut into lines, arcs and circles
+(*Auto sketch*, tolerance 0.1 mm by default). Round holes become single circles with a diameter
+dimension; radius dimensions on arcs are optional. *Export → DXF* writes the visible sketches in
+millimetres, each in its own plane's X/Y with one layer per sketch. STEP and IGES carry the same
+curves in 3D. Dimensions are not written to DXF.
+
 ### Auto Tree
 
 *Model → Auto Tree* turns a scan of a machined part into an editable, numbered feature tree.
@@ -213,7 +221,7 @@ Limits:
 | **CAD features** | Extrude (one side, symmetric or two sides, with draft), revolve, loft through sections, surfaces from primitives, booleans (unite, subtract, intersect), fillet and chamfer with edge picking, mirror, **cut extrude** and **cut revolve**, **linear** and **circular pattern**, **helix**, **sweep**, **split** and **thicken**. All features stay parametric: edit a sketch or dimension and dependent bodies rebuild. |
 | **Surfacing** | **Fit Surface**: a NURBS surface fitted to a selected region, with a live deviation map. **Quad Surface**: build a quad cage on the scan, or generate it from a selection; the Catmull–Clark limit surface snaps to the scan. **Autosurface**: one-click NURBS patch layout for organic shapes. It is G2 everywhere except G1 at extraordinary points, and gives a watertight solid when the shape is closed. |
 | **Analysis** | Real-time **deviation** colour map (scan → CAD or CAD → scan) with a tolerance band and statistics. Curvature map. Measurements: points, planes, axes, angles. **Compare** split view (viewport toolbar): the scan with its triangle edges on the left of a draggable divider, the CAD model on the right, from the same camera. |
-| **Export** | STEP (AP214, named bodies and visible reference planes, surfaces, axes, points and curves), IGES 5.3 (trimmed NURBS surfaces, including reference surfaces), and STL of CAD bodies or of the scan. Projects save as `.rsf`. |
+| **Export** | STEP (AP214, named bodies and visible reference planes, surfaces, axes, points and curves), DXF (2D sketches), IGES 5.3 (trimmed NURBS surfaces, including reference surfaces), and STL of CAD bodies or of the scan. Projects save as `.rsf`. |
 
 ### Navigation
 

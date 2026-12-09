@@ -20,6 +20,7 @@ import {
   deleteEntities, deletePoint, entityToSegments, findNearest, getEntity, getPoint, indexSketch, isDimension, measure,
   validateConstraint, type Constraint, type DimensionConstraint, type Sketch, ensureOrigin, mergePoints, ORIGIN_ID,
 } from "../sketch/model";
+import { fitSections } from "../sketch/fitSections";
 import { roundDimensions } from "../sketch/roundDims";
 import type { BodyView } from "../viewer/views";
 import { classifyEdge } from "../sketch/projectEdge";
@@ -132,6 +133,11 @@ interface SectionState {
   count: number;
   spacing: number;
   stats: { loops: number; points: number } | null;
+  /** convert the section curves into lines, arcs and circles */
+  fit: boolean;
+  tolerance: number;
+  diameters: boolean;
+  radii: boolean;
 }
 
 class SectionTool extends Tool<SectionState> {
@@ -145,7 +151,7 @@ class SectionTool extends Tool<SectionState> {
   private timer = 0;
 
   constructor(app: App, private multi: boolean) {
-    super(app, { source: "world:XY", offset: 0, rotation: 0, count: 5, spacing: 10, stats: null });
+    super(app, { source: "world:XY", offset: 0, rotation: 0, count: 5, spacing: 10, stats: null, fit: true, tolerance: 0.1, diameters: true, radii: false });
     this.id = multi ? "multiSection" : "sketch2d";
     this.label = multi ? "Parallel Sections" : "2D Sketch — Section";
     this.okLabel = multi ? "Create sections" : "Start sketch";
@@ -239,6 +245,18 @@ class SectionTool extends Tool<SectionState> {
             </Field>
           </Section>
         )}
+        <Section title="Auto sketch">
+          <Check checked={s.fit} onChange={(fit) => this.set({ fit })}>Lines, arcs & circles</Check>
+          {s.fit && (
+            <>
+              <Field label="Tolerance">
+                <NumberInput value={s.tolerance} min={0.01} unit="mm" step={0.05} onChange={(tolerance) => this.set({ tolerance })} />
+              </Field>
+              <Check checked={s.diameters} onChange={(diameters) => this.set({ diameters })}>Ø dimensions on circles</Check>
+              <Check checked={s.radii} onChange={(radii) => this.set({ radii })}>R dimensions on arcs</Check>
+            </>
+          )}
+        </Section>
         <Section title="Result">
           <Stats rows={[["Curves", s.stats ? int(s.stats.loops) : "—"], ["Points", s.stats ? int(s.stats.points) : "—"]]} />
         </Section>
@@ -250,16 +268,26 @@ class SectionTool extends Tool<SectionState> {
     const frames = this.frames();
     if (!frames.length) return false;
     const ids: string[] = [];
+    let entities = 0;
+    const unfitted: string[] = [];
     this.app.doc.transact(this.multi ? "Create sections" : "Create sketch", () => {
       for (const f of frames) {
         const sections = computeSection(this.app, this.meshId, f);
+        const sketch = createSketch();
+        if (this.s.fit) {
+          try {
+            entities += fitSections(sketch, sections, { tolerance: this.s.tolerance, diameters: this.s.diameters, radii: this.s.radii });
+          } catch {
+            unfitted.push(f.origin.join());
+          }
+        }
         const e = this.app.doc.add<SketchDoc>({
           id: newId("s"),
           kind: "sketch",
           name: this.app.doc.uniqueName(this.multi ? "Section" : "Sketch"),
           visible: true,
           frame: f,
-          sketch: createSketch(),
+          sketch,
           sections,
           meshId: this.meshId,
           planeSource: { type: "world", axis: "XY", offset: this.s.offset },
@@ -271,7 +299,8 @@ class SectionTool extends Tool<SectionState> {
       const id = ids[0];
       // open the sketch editor right after this tool closes
       setTimeout(() => editSketch(this.app, id), 0);
-    } else this.app.toast("success", `Created ${ids.length} section sketches`);
+    } else this.app.toast("success", `Created ${ids.length} section sketches${this.s.fit ? ` with ${entities} lines, arcs and circles` : ""}`);
+    if (unfitted.length) this.app.toast("error", `Auto sketch failed on ${unfitted.length} section${unfitted.length > 1 ? "s" : ""}; use Auto fit in the sketch editor`);
   }
 
   deactivate() {
