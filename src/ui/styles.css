@@ -764,7 +764,8 @@ kbd {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 300px;
+  width: 480px;
+  max-width: calc(100% - 20px);
   padding: 8px;
   background: rgba(19, 25, 34, 0.9);
   border: 1px solid var(--line-2);
@@ -772,9 +773,34 @@ kbd {
   z-index: 6;
   user-select: none;
 }
+.view-cube-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .view-cube svg {
   display: block;
+  flex: 1;
+  min-width: 0;
+}
+.view-cube-preview {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #1a222d;
+  text-align: center;
+}
+.view-cube-preview canvas {
+  display: block;
   width: 100%;
+  aspect-ratio: 1;
+}
+.view-cube-preview figcaption {
+  padding: 4px;
+  font-size: 12px;
+  color: var(--text-0);
 }
 .view-cube polygon {
   fill: #5b7089;

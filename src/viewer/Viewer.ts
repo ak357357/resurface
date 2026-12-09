@@ -416,6 +416,55 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.requestRender();
   }
 
+  /**
+   * Draw how everything would look from `dir` into `target` (a square 2D canvas), leaving the
+   * view itself where it is. Draws on the main canvas and repaints it in the same task.
+   */
+  preview(dir: Vec3, up: Vec3, target: HTMLCanvasElement): void {
+    const box = this.sceneBounds(false);
+    const ctx = target.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, target.width, target.height);
+    if (box.isEmpty()) return;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const cam = this.camera;
+    const saved = { position: cam.position.clone(), quaternion: cam.quaternion.clone(), up: cam.up.clone(), aspect: cam.aspect, near: cam.near, far: cam.far };
+    const r = this.renderer;
+    const size = Math.min(target.width, this.width, this.height);
+    const dist = (sphere.radius / Math.sin(THREE.MathUtils.degToRad(cam.fov) / 2)) * 1.02;
+    cam.position.copy(sphere.center).addScaledVector(new THREE.Vector3(...dir).normalize(), dist);
+    cam.up.set(...up);
+    cam.lookAt(sphere.center);
+    cam.aspect = 1;
+    cam.near = Math.max(dist / 1000, 0.01);
+    cam.far = dist + sphere.radius * 3;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    this.grid.visible = false;
+    r.setViewport(0, 0, size, size);
+    r.setScissor(0, 0, size, size);
+    r.setScissorTest(true);
+    r.clear(true, true, true);
+    r.render(this.scene, cam);
+    const px = size * r.getPixelRatio();
+    ctx.drawImage(r.domElement, 0, r.domElement.height - px, px, px, 0, 0, target.width, target.height);
+    r.setScissorTest(false);
+    cam.position.copy(saved.position);
+    cam.quaternion.copy(saved.quaternion);
+    cam.up.copy(saved.up);
+    cam.aspect = saved.aspect;
+    cam.near = saved.near;
+    cam.far = saved.far;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    this.renderNow();
+  }
+
+  /** Direction and screen-up of a named view. */
+  standardView(view: StandardView): { dir: Vec3; up: Vec3 } {
+    return VIEW_DIRS[view];
+  }
+
   /** Look at everything from a view cube direction. */
   viewFrom(dir: Vec3): void {
     this.lookAlong(new THREE.Vector3(...dir).normalize().toArray(), viewUp(dir));

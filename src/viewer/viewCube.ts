@@ -57,6 +57,12 @@ export function cubeFaces(right: Vec3, up: Vec3, toEye: Vec3): CubeFace[] {
   return out;
 }
 
+/** "Front Right Top" for a view cube direction. */
+export function viewName(dir: Vec3): string {
+  const part = (v: number, plus: string, minus: string) => (v > 0 ? plus : v < 0 ? minus : "");
+  return [part(dir[1], "Back", "Front"), part(dir[0], "Right", "Left"), part(dir[2], "Top", "Bottom")].filter(Boolean).join(" ");
+}
+
 /** Screen-up direction for a view from `dir`: Z up, except when looking straight down or up. */
 export function viewUp(dir: Vec3): Vec3 {
   if (dir[0] === 0 && dir[1] === 0) return [0, dir[2] > 0 ? 1 : -1, 0];
