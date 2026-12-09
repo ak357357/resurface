@@ -5,7 +5,7 @@ import type { ShapeId } from "../cad/kernelTypes";
 import type { MeshData } from "../core/types";
 import { WORLD_FRAME } from "../core/vec";
 import { holeCsv } from "../tools/holeTable";
-import { detectHoles, holeNote, type Hole } from "./holes";
+import { detectHoles, findBoltCircles, holeNote, type Hole } from "./holes";
 import { planPart } from "./partPlan";
 import { build } from "./testBuild";
 import { circle, rect, stlOf, TEST_SHAPES } from "./testShapes";
@@ -45,6 +45,10 @@ describe("holes of a plate", () => {
     const wide = holes.filter((h) => Math.abs(h.diameter - 11) < 0.1);
     expect(wide).toHaveLength(4);
     for (const h of [...wide, ...holes.filter((o) => Math.abs(o.diameter - 8) < 0.1)]) expect(holeNote(h)).toBe("");
+  });
+
+  it("does not call the corners of a rectangle a bolt circle", () => {
+    expect(findBoltCircles(holes)).toEqual([]);
   });
 
   it("cuts the blind hole to its floor in the tree", () => {

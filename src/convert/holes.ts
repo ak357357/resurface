@@ -200,7 +200,10 @@ function merge(first: Hole[], second: Hole[]): Hole[] {
   return out;
 }
 
-/** Bolt circles: 3 or more equal, parallel holes whose centres lie on one circle. */
+/**
+ * Bolt circles: 3 or more equal, parallel holes whose centres lie on one circle. Any 3 points and
+ * the corners of any rectangle do, so 3 or 4 holes must also be equally spaced.
+ */
 export function findBoltCircles(holes: Hole[], tolerance = 0.3): BoltCircle[] {
   const out: BoltCircle[] = [];
   const used = new Set<Hole>();
@@ -223,6 +226,7 @@ export function findBoltCircles(holes: Hole[], tolerance = 0.3): BoltCircle[] {
     const angles = pts.map((p) => Math.atan2(p[1] - cy, p[0] - cx)).sort((a, c) => a - c);
     const step = (2 * Math.PI) / angles.length;
     const equallySpaced = angles.every((a, i) => Math.abs((angles[(i + 1) % angles.length] - a + 2 * Math.PI) % (2 * Math.PI) - step) < 0.03);
+    if (group.length <= 4 && !equallySpaced) continue;
     out.push({ diameter: 2 * fit.radius, center: add(h.center, add(scale(x, cx), scale(y, cy))), axis, count: group.length, holeDiameter: h.diameter, equallySpaced });
   }
   return out;
