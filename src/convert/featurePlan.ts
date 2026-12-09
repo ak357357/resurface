@@ -132,10 +132,36 @@ function flatHeights(f: Faces, d: Vec3, min: number, max: number, gap: number): 
     }
     if (area > f.total * 0.002) found.push(sum / area);
   }
-  const out = [min];
-  for (const h of found.sort((a, c) => a - c)) if (h - out[out.length - 1] > gap && max - h > gap) out.push(h);
-  out.push(max);
+  found.sort((a, c) => a - c);
+  // the extreme vertex of a scan is a noise peak: end on the flat face there, if there is one
+  const bottom = endFace(f, d, min, found.find((h) => h - min <= gap), gap);
+  const top = endFace(f, d, max, [...found].reverse().find((h) => max - h <= gap), gap);
+  const out = [bottom];
+  for (const h of found) if (h - out[out.length - 1] > gap && top - h > gap) out.push(h);
+  out.push(top);
   return out;
+}
+
+/**
+ * The height at which the part ends: that of the flat face next to its extreme point. A domed or
+ * pointed end also has a few triangles square to `d`, but spread in height and ringed by sloping
+ * ones; there the extreme stays.
+ */
+function endFace(f: Faces, d: Vec3, extreme: number, face: number | undefined, gap: number): number {
+  if (face === undefined) return extreme;
+  let flat = 0, tight = 0, sloped = 0;
+  for (let t = 0; t < f.areas.length; t++) {
+    const c = Math.abs(along(f.normals, t, d));
+    if (c < 0.9) continue;
+    const h = along(f.centers, t, d);
+    if (c < 0.99) {
+      if (Math.abs(h - extreme) <= 4 * gap) sloped += f.areas[t];
+    } else if (Math.abs(h - face) <= gap) {
+      flat += f.areas[t];
+      if (Math.abs(h - face) <= gap / 4) tight += f.areas[t];
+    }
+  }
+  return tight >= 0.8 * flat && sloped < tight ? face : extreme;
 }
 
 /** The circle through a loop, or null when the loop is not round. */

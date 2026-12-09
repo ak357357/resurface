@@ -5,10 +5,12 @@ import type { ShapeId } from "../cad/kernelTypes";
 import type { MeshData } from "../core/types";
 import { WORLD_FRAME } from "../core/vec";
 import { holeCsv } from "../tools/holeTable";
-import { detectHoles, findBoltCircles, holeNote, type Hole } from "./holes";
+import { checkModel } from "./checkModel";
+import { planFeatures } from "./featurePlan";
+import { detectHoles, findBoltCircles, holeNote, planHoles, type Hole } from "./holes";
 import { planPart } from "./partPlan";
 import { build } from "./testBuild";
-import { circle, rect, stlOf, TEST_SHAPES } from "./testShapes";
+import { circle, noisy, rect, refine, stlOf, TEST_SHAPES } from "./testShapes";
 
 /** 120 x 80 x 15 plate: four counterbored holes (6.6 through, 11 x 6.5 deep) and one 8 mm blind hole, 9 deep */
 function plate(k: OcctKernel): ShapeId {
@@ -84,5 +86,48 @@ describe("countersinks", () => {
     expect(detectHoles(stlOf(k, body, 0.02, 6)).filter((h) => h.countersink)).toEqual([]);
     expect(planPart(stlOf(k, body, 0.02, 6)).countersinks).toBe(0);
     expect(detectHoles(stlOf(k, TEST_SHAPES.boss(k), 0.02, 6)).filter((h) => h.countersink)).toEqual([]);
+  }, 120000);
+});
+
+describe("heights of a noisy scan", () => {
+  const check = (plan: ReturnType<typeof planFeatures>) => {
+    expect(Math.abs(plan.levels[0].from)).toBeLessThan(0.05);
+    expect(Math.abs(plan.levels[plan.levels.length - 1].to - 15)).toBeLessThan(0.05);
+    const depth = (d: number) => planHoles(plan).filter((h) => Math.abs(h.diameter - d) < 0.2).map((h) => h.depth);
+    expect(depth(11)).toHaveLength(4);
+    expect(depth(6.6)).toHaveLength(4);
+    for (const v of depth(11)) expect(Math.abs(v - 6.5)).toBeLessThan(0.1);
+    for (const v of depth(6.6)) expect(Math.abs(v - 8.5)).toBeLessThan(0.1);
+  };
+
+  it("come from the flat faces, not from the noise peaks", async () => {
+    const k = await OcctKernel.create();
+    const scan = noisy(refine(stlOf(k, plate(k), 0.02, 6), 4), 0.03);
+    // the axis is given: noise on the thin triangles of this mesh makes the automatic choice unfair
+    check(planFeatures(scan, [0, 0, 1]));
+  }, 120000);
+
+  it("ignore single peaks, and the cuts still break through", async () => {
+    const k = await OcctKernel.create();
+    const scan = refine(stlOf(k, plate(k), 0.02, 6), 4);
+    const P = scan.positions;
+    for (let v = 0, n = 0; v < P.length / 3; v++) {
+      const top = Math.abs(P[3 * v + 2] - 15) < 1e-3, bottom = Math.abs(P[3 * v + 2]) < 1e-3;
+      // points well inside the flat faces
+      if ((top || bottom) && Math.abs(P[3 * v]) < 30 && Math.abs(P[3 * v]) > 10 && Math.abs(P[3 * v + 1]) < 15 && n++ % 7 === 0) P[3 * v + 2] += top ? 0.22 : -0.12;
+    }
+    const plan = planFeatures(scan);
+    check(plan);
+    const body = build(k, planPart(scan));
+    expect(k.info(body).solids).toBe(1);
+    const { min, max } = k.info(body).bbox;
+    expect(max[2] - min[2]).toBeCloseTo(15, 1);
+    expect(checkModel(scan, k.tessellate(body, { linearDeflection: 0.05, angularDeflectionDeg: 10 })).bad).toBe(false);
+  }, 120000);
+
+  it("keeps the tip of a domed end", async () => {
+    const k = await OcctKernel.create();
+    const plan = planFeatures(stlOf(k, TEST_SHAPES.turned(k), 0.01, 4), [0, 0, 1]);
+    expect(plan.levels[plan.levels.length - 1].to).toBeCloseTo(48, 2);
   }, 120000);
 });

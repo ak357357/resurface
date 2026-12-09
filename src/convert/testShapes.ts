@@ -3,6 +3,8 @@ import type { Loop2D, MeshData, Vec2, Vec3 } from "../core/types";
 import { WORLD_FRAME } from "../core/vec";
 import type { OcctKernel } from "../cad/OcctKernel";
 import type { ShapeId } from "../cad/kernelTypes";
+import { computeVertexNormals } from "../mesh/topology";
+import { seededRandom } from "../mesh/util/generate";
 import { weldExactPositions } from "../mesh/util/weld-hash";
 
 export const rect = (x0: number, y0: number, x1: number, y1: number): Loop2D => {
@@ -85,4 +87,55 @@ export function stlOf(k: OcctKernel, id: ShapeId, lin = 0.05, ang = 15): MeshDat
   const indices = new Uint32Array(t.indices.length);
   for (let i = 0; i < indices.length; i++) indices[i] = remap[t.indices[i]];
   return { positions, indices };
+}
+
+/** Split long edges until every edge is shorter than `edge` (a CAD mesh made as dense as a scan). */
+export function refine(mesh: MeshData, edge: number): MeshData {
+  const pos = Array.from(mesh.positions);
+  let tris = Array.from(mesh.indices);
+  for (let pass = 0; pass < 16; pass++) {
+    const mid = new Map<string, number>();
+    const length = (a: number, b: number) => Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1], pos[3 * a + 2] - pos[3 * b + 2]);
+    const split = (a: number, b: number): number | null => {
+      if (length(a, b) <= edge) return null;
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      let m = mid.get(key);
+      if (m === undefined) {
+        m = pos.length / 3;
+        pos.push((pos[3 * a] + pos[3 * b]) / 2, (pos[3 * a + 1] + pos[3 * b + 1]) / 2, (pos[3 * a + 2] + pos[3 * b + 2]) / 2);
+        mid.set(key, m);
+      }
+      return m;
+    };
+    const next: number[] = [];
+    for (let t = 0; t < tris.length; t += 3) {
+      const v = [tris[t], tris[t + 1], tris[t + 2]];
+      const m = [0, 1, 2].map((i) => split(v[i], v[(i + 1) % 3]));
+      const n = m.filter((x) => x !== null).length;
+      if (n === 0) next.push(...v);
+      else if (n === 3) next.push(v[0], m[0]!, m[2]!, m[0]!, v[1], m[1]!, m[2]!, m[1]!, v[2], m[0]!, m[1]!, m[2]!);
+      else {
+        // rotate so the first edge is split and, with two, the second as well
+        const r = [0, 1, 2].find((i) => m[i] !== null && (n === 1 || m[(i + 1) % 3] !== null))!;
+        const [a, b, c] = [v[r], v[(r + 1) % 3], v[(r + 2) % 3]], ab = m[r]!, bc = m[(r + 1) % 3];
+        if (bc === null) next.push(a, ab, c, ab, b, c);
+        else next.push(a, ab, c, ab, bc, c, ab, b, bc);
+      }
+    }
+    tris = next;
+    if (!mid.size) break;
+  }
+  return { positions: Float32Array.from(pos), indices: Uint32Array.from(tris) };
+}
+
+/** Move every vertex along its normal by seeded Gaussian noise. */
+export function noisy(mesh: MeshData, sigma: number, seed = 11): MeshData {
+  const normals = computeVertexNormals(mesh);
+  const random = seededRandom(seed);
+  const positions = mesh.positions.slice();
+  for (let v = 0; v < positions.length / 3; v++) {
+    const d = sigma * Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+    for (let c = 0; c < 3; c++) positions[3 * v + c] += d * normals[3 * v + c];
+  }
+  return { positions, indices: mesh.indices };
 }
