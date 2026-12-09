@@ -6,7 +6,7 @@ import type { Frame, MeshData, Vec2, Vec3 } from "../core/types";
 import { add, cross, dot, normalize, scale, sub } from "../core/vec";
 import { fitCircle2D } from "../fit/fit2d";
 import { sectionMesh } from "../mesh/section";
-import { densify, type Chain } from "../sketch/halfProfile";
+import { bounds2, densify, type Chain } from "../sketch/halfProfile";
 import { cleanMesh, defaultTolerance } from "./index";
 
 export interface PlanLevel {
@@ -328,12 +328,19 @@ export function planFeatures(input: MeshData, axis?: Vec3, detail = false): Feat
   const levels: PlanLevel[] = [];
   const holes: PlanHole[] = [];
 
+  // specks (a stray scrap of scan, a pinhole) are not features
+  const speck = Math.max(0.5, 10 * tolerance);
   const loopsAt = (h: number): Chain[] => {
     const origin = scale(normal, h);
-    return sectionMesh(mesh, { kind: "plane", origin, normal }).map((pl) => ({
-      points: pl.points.map((p) => [dot(sub(p, origin), frame.xAxis), dot(sub(p, origin), frame.yAxis)] as Vec2),
-      closed: pl.closed,
-    }));
+    return sectionMesh(mesh, { kind: "plane", origin, normal })
+      .map((pl) => ({
+        points: pl.points.map((p) => [dot(sub(p, origin), frame.xAxis), dot(sub(p, origin), frame.yAxis)] as Vec2),
+        closed: pl.closed,
+      }))
+      .filter((loop) => {
+        const { min, max } = bounds2(loop.points);
+        return Math.hypot(max[0] - min[0], max[1] - min[1]) >= speck;
+      });
   };
 
   const heights = detail ? refine(faceHeights, loopsAt, Math.max(0.3, size * 0.0012), Math.max(0.8, size * 0.004), long ? 96 : 48) : faceHeights;
