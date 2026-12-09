@@ -300,6 +300,7 @@ class SectionTool extends Tool<SectionState> {
       const id = ids[0];
       // open the sketch editor right after this tool closes
       setTimeout(() => editSketch(this.app, id), 0);
+      if (entities > 60) this.app.toast("info", `${entities} lines and arcs. For a simpler sketch, undo and use a larger tolerance (for example ${(this.s.tolerance * 3).toFixed(1)} mm).`);
     } else this.app.toast("success", `Created ${ids.length} section sketches${this.s.fit ? ` with ${entities} lines, arcs and circles` : ""}`);
     if (unfitted.length) this.app.toast("error", `Auto sketch failed on ${unfitted.length} section${unfitted.length > 1 ? "s" : ""}; use Auto fit in the sketch editor`);
   }
@@ -470,7 +471,9 @@ class SketchEditTool extends Tool<SketchEditState> {
       max = [Math.max(max[0], p[0]), Math.max(max[1], p[1])];
     };
     for (const s of secs) for (const p of s.points) add(p);
-    for (const p of this.sketch.points) add([p.x, p.y]);
+    // the centre of a gentle arc lies far outside the part: do not zoom out to show it
+    const centres = new Set(this.sketch.entities.flatMap((e) => (e.type === "arc" ? [e.center] : [])));
+    for (const p of this.sketch.points) if (!centres.has(p.id)) add([p.x, p.y]);
     let center: Vec3 = f.origin, radius: number | undefined;
     // a sketch holding only the origin has no extent: keep the default zoom
     if (Number.isFinite(min[0]) && dist2(min, max) > 1e-6) {
