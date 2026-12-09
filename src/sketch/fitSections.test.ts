@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../core/types";
 import { writeDxf } from "./dxf";
-import { fitSections } from "./fitSections";
+import { sectionTolerance, fitSections } from "./fitSections";
 import { createSketch, type DimensionConstraint } from "./model";
 import { extractProfiles } from "./profiles";
 
@@ -71,5 +71,15 @@ describe("section to sketch", () => {
     const a0 = groups(dxf, "ARC", 50), a1 = groups(dxf, "ARC", 51);
     a0.forEach((a, i) => expect((a1[i] - a + 360) % 360).toBeCloseTo(180, 0));
     expect(dxf.endsWith("0\r\nEOF\r\n")).toBe(true);
+  });
+});
+
+describe("sectionTolerance", () => {
+  it("is 0.1 on a clean scan, five times the noise on a rough one, never above 0.5", () => {
+    expect(sectionTolerance(0)).toBe(0.1);
+    expect(sectionTolerance(0.012)).toBe(0.1);
+    expect(sectionTolerance(0.033)).toBe(0.15);
+    expect(sectionTolerance(0.043)).toBe(0.2);
+    expect(sectionTolerance(0.3)).toBe(0.5);
   });
 });

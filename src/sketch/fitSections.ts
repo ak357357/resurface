@@ -13,6 +13,9 @@ export interface FitSectionsOptions {
   radii?: boolean;
 }
 
+/** Default fit tolerance for a scan with this much noise: 0.1 mm, more when the scan is rough. */
+export const sectionTolerance = (noise: number): number => Math.round(Math.min(0.5, Math.max(0.1, 5 * noise)) * 20) / 20;
+
 /**
  * An arc that bulges less than the tolerance is a straight edge with noise on it; kept as an arc it
  * puts its centre far outside the part.

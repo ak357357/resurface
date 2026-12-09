@@ -20,7 +20,8 @@ import {
   deleteEntities, deletePoint, entityToSegments, findNearest, getEntity, getPoint, indexSketch, isDimension, measure,
   validateConstraint, type Constraint, type DimensionConstraint, type Sketch, ensureOrigin, mergePoints, ORIGIN_ID,
 } from "../sketch/model";
-import { fitSections } from "../sketch/fitSections";
+import { fitSections, sectionTolerance } from "../sketch/fitSections";
+import { estimateNoise } from "../mesh/noise";
 import { roundDimensions } from "../sketch/roundDims";
 import type { BodyView } from "../viewer/views";
 import { classifyEdge } from "../sketch/projectEdge";
@@ -150,6 +151,8 @@ class SectionTool extends Tool<SectionState> {
   private meshId: string;
   private sectionMat = lineMaterial({ color: SECTION_COLOR, width: 2, depthTest: false });
   private timer = 0;
+  /** tolerance suggested by the noise of the scan */
+  private suggested = 0.1;
 
   constructor(app: App, private multi: boolean) {
     super(app, { source: "world:XY", offset: 0, rotation: 0, count: 5, spacing: 10, stats: null, fit: true, tolerance: 0.1, diameters: true, radii: false });
@@ -159,6 +162,8 @@ class SectionTool extends Tool<SectionState> {
     const m = app.activeMesh();
     if (!m) throw new Error("Import a mesh first");
     this.meshId = m.id;
+    this.suggested = sectionTolerance(estimateNoise(m.mesh));
+    this.set({ tolerance: this.suggested });
     // default: a plane through the middle of the part
     const f = resolvePlaneSource(app, "world:XY")!;
     const r = meshOffsetRange(app, f);
@@ -253,6 +258,7 @@ class SectionTool extends Tool<SectionState> {
               <Field label="Tolerance">
                 <NumberInput value={s.tolerance} min={0.01} unit="mm" step={0.05} onChange={(tolerance) => this.set({ tolerance })} />
               </Field>
+              {s.tolerance > 0.1 && s.tolerance === this.suggested && <div className="note">Set from scan noise</div>}
               <Check checked={s.diameters} onChange={(diameters) => this.set({ diameters })}>Ø dimensions on circles</Check>
               <Check checked={s.radii} onChange={(radii) => this.set({ radii })}>R dimensions on arcs</Check>
             </>
