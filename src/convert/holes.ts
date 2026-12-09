@@ -16,6 +16,8 @@ export interface Hole {
   /** middle of the hole on its axis */
   center: Vec3;
   countersink?: Countersink;
+  /** a larger, coaxial hole that starts where this one ends */
+  counterbore?: { diameter: number; depth: number };
 }
 
 export interface BoltCircle {
@@ -53,6 +55,7 @@ const short = (v: number) => String(Number(v.toFixed(1)));
 /** Shop note of a hole for the table and CSV. */
 export function holeNote(h: Hole): string {
   const notes: string[] = [];
+  if (h.counterbore) notes.push(`C'bore Ø${short(h.counterbore.diameter)} × ${short(h.counterbore.depth)} deep`);
   if (h.countersink) notes.push(`C'sink Ø${short(h.countersink.diameter)} × ${Math.round(h.countersink.angleDeg)}°`);
   return notes.join("; ");
 }
@@ -122,7 +125,7 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
   const found = merge(sectionHoles(input), holes);
   // look for cones at the mouths; this can also correct the size and depth of a countersunk hole
   const mouthsOf = countersinkFinder(mesh);
-  return merge(found.map((h) => withCountersink(h, mouthsOf(h.def))), []).sort((a, c) => c.diameter - a.diameter);
+  return withCounterbores(merge(found.map((h) => withCountersink(h, mouthsOf(h.def))), [])).sort((a, c) => c.diameter - a.diameter);
 }
 
 function withCountersink(hole: Hole, mouths: Mouth[]): Hole {
@@ -139,6 +142,24 @@ function withCountersink(hole: Hole, mouths: Mouth[]): Hole {
     center: add(def.origin, scale(def.axis, (hMin + hMax) / 2)),
     countersink: { diameter: widest.diameter, angleDeg: widest.angleDeg },
   };
+}
+
+/** Note a counterbore on the smaller of two coaxial holes that meet end to end. */
+function withCounterbores(holes: Hole[]): Hole[] {
+  return holes.map((h) => {
+    const axis = h.def.axis;
+    const bore = holes.find((o) => {
+      const off = sub(o.center, h.center);
+      const along = dot(off, axis);
+      return (
+        o.diameter > h.diameter + 0.8 &&
+        Math.abs(dot(o.def.axis, axis)) > 0.999 &&
+        Math.hypot(...sub(off, scale(axis, along))) < Math.max(0.3, h.diameter * 0.03) &&
+        Math.abs(Math.abs(along) - (h.depth + o.depth) / 2) < 0.4
+      );
+    });
+    return bore ? { ...h, counterbore: { diameter: bore.diameter, depth: bore.depth } } : h;
+  });
 }
 
 /** Round loops in cross-sections: finds the short or noisy bores that surface fitting misses. */

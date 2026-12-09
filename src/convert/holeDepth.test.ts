@@ -38,6 +38,15 @@ describe("holes of a plate", () => {
     expect(Math.abs(blind[0].depth - 9)).toBeLessThan(0.1);
   });
 
+  it("notes the counterbore on each small hole and keeps both rows", () => {
+    const small = holes.filter((h) => Math.abs(h.diameter - 6.6) < 0.1);
+    expect(small).toHaveLength(4);
+    for (const h of small) expect(holeNote(h)).toBe("C'bore Ø11 × 6.5 deep");
+    const wide = holes.filter((h) => Math.abs(h.diameter - 11) < 0.1);
+    expect(wide).toHaveLength(4);
+    for (const h of [...wide, ...holes.filter((o) => Math.abs(o.diameter - 8) < 0.1)]) expect(holeNote(h)).toBe("");
+  });
+
   it("cuts the blind hole to its floor in the tree", () => {
     const body = build(k, planPart(mesh));
     // the cut face at the bottom of the blind hole
