@@ -25,6 +25,8 @@ export interface Mouth extends Countersink {
   radius: number;
   /** position of the face along the axis */
   at: number;
+  /** how far the cone reaches in from the face */
+  depth: number;
 }
 
 const STEP = 0.25;
@@ -109,7 +111,10 @@ export function countersinkFinder(mesh: MeshData): (hole: HoleAxis) => Mouth[] {
       const radius = first + slope * a;
       // a rounded edge curves away early; a countersink stays straight most of the way
       if (radius - cylinder < 0.35 || last - a < 0.6 * (depth - a) - STEP) continue;
-      out.push({ diameter: 2 * radius, angleDeg: (2 * Math.atan(slope) * 180) / Math.PI, radius: cylinder, at: face });
+      // a cone that leads on into a bore of that size joins two diameters; it is not a mouth
+      const outside = radiusAt(face + s * 0.4, radius);
+      if (outside !== null && Math.abs(outside - radius) < 0.3) continue;
+      out.push({ diameter: 2 * radius, angleDeg: (2 * Math.atan(slope) * 180) / Math.PI, radius: cylinder, at: face, depth });
     }
     return out;
   };

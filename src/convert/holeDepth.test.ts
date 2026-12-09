@@ -80,6 +80,26 @@ describe("countersinks", () => {
     expect(planPart(mesh).countersinks).toBe(1);
   }, 120000);
 
+  it("reads the drill size when the countersink reaches past the middle of a thin plate", async () => {
+    const k = await OcctKernel.create();
+    // 6 mm plate, 8 mm hole, 90 degree countersink 16 mm across: the cone is 4 mm deep
+    const plate = k.extrude({ frame: WORLD_FRAME, profile: { loops: [rect(-20, -20, 20, 20)] }, distance: 6, solid: true });
+    // drill and cone turned as one cutter, in the X-Z plane
+    const profile: [number, number][] = [[0, -1], [4, -1], [4, 2], [9, 7], [0, 7]];
+    const cutter = k.revolve({
+      frame: { origin: [0, 0, 0], xAxis: [1, 0, 0], yAxis: [0, 0, 1], zAxis: [0, -1, 0] },
+      profile: { loops: [profile.map((a, i) => ({ type: "line" as const, a, b: profile[(i + 1) % profile.length] }))] },
+      axisOrigin: [0, 0, 0],
+      axisDir: [0, 0, 1],
+      angleDeg: 360,
+      solid: true,
+    });
+    const holes = detectHoles(stlOf(k, k.boolean("cut", plate, cutter), 0.02, 6));
+    expect(holes).toHaveLength(1);
+    expect(Math.abs(holes[0].diameter - 8)).toBeLessThan(0.15);
+    expect(Math.abs(holes[0].countersink!.diameter - 16)).toBeLessThan(0.3);
+  }, 120000);
+
   it("finds none on plain and counterbored holes or a rounded edge", async () => {
     const k = await OcctKernel.create();
     const body = plate(k);

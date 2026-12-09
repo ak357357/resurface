@@ -16,7 +16,7 @@ export interface Hole {
   depth: number;
   /** middle of the hole on its axis */
   center: Vec3;
-  countersink?: Countersink;
+  countersink?: Countersink & { bothEnds?: boolean };
   /** a larger, coaxial hole that starts where this one ends */
   counterbore?: { diameter: number; depth: number };
 }
@@ -57,7 +57,7 @@ const short = (v: number) => String(Number(v.toFixed(1)));
 export function holeNote(h: Hole): string {
   const notes: string[] = [];
   if (h.counterbore) notes.push(`C'bore Ø${short(h.counterbore.diameter)} × ${short(h.counterbore.depth)} deep`);
-  if (h.countersink) notes.push(`C'sink Ø${short(h.countersink.diameter)} × ${Math.round(h.countersink.angleDeg)}°`);
+  if (h.countersink) notes.push(`C'sink Ø${short(h.countersink.diameter)} × ${Math.round(h.countersink.angleDeg)}°${h.countersink.bothEnds ? " both ends" : ""}`);
   return notes.join("; ");
 }
 
@@ -146,16 +146,18 @@ function cylinderHoles(mesh: MeshData, seg: ReturnType<typeof segmentMesh>): Hol
 function withCountersink(hole: Hole, mouths: Mouth[]): Hole {
   if (!mouths.length) return hole;
   const widest = mouths.reduce((a, b) => (b.diameter > a.diameter ? b : a));
-  const radius = Math.min(...mouths.map((m) => m.radius));
-  const off = Math.abs(radius - hole.def.radius) > 0.1;
+  // The measured size is kept, unless it was taken on the cone itself (a shallow plate, where the
+  // middle section falls inside the countersink). A drafted bore keeps its middle size.
+  const middle = (hole.def.hMin + hole.def.hMax) / 2;
+  const onCone = mouths.filter((m) => Math.abs(middle - m.at) < m.depth && m.radius < hole.def.radius - 0.1);
   const hMin = Math.min(hole.def.hMin, ...mouths.map((m) => m.at)), hMax = Math.max(hole.def.hMax, ...mouths.map((m) => m.at));
-  const def = { ...hole.def, radius: off ? radius : hole.def.radius, hMin, hMax };
+  const def = { ...hole.def, radius: onCone.length ? Math.min(...onCone.map((m) => m.radius)) : hole.def.radius, hMin, hMax };
   return {
     def,
     diameter: 2 * def.radius,
     depth: hMax - hMin,
     center: add(def.origin, scale(def.axis, (hMin + hMax) / 2)),
-    countersink: { diameter: widest.diameter, angleDeg: widest.angleDeg },
+    countersink: { diameter: widest.diameter, angleDeg: widest.angleDeg, bothEnds: mouths.length > 1 },
   };
 }
 
