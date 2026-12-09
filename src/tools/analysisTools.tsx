@@ -12,6 +12,7 @@ import { findVolumeErrors, type VolumeRegion } from "../analysis/volumeErrors";
 import type { MeshView } from "../viewer/MeshView";
 import type { BodyView } from "../viewer/views";
 import { fatSegments, lineMaterial, pointSprites } from "../viewer/draw";
+import { gdtChecks, type GdtFeature } from "../fit/gdt";
 import { angleBetweenLines, angleBetweenPlanes, axisOf, distancePointLine, distancePointPlane } from "../fit/reference";
 
 function resetMeshColors(app: App, meshId: string) {
@@ -646,9 +647,25 @@ class MeasureTool extends Tool<{ mode: "points" | "refs"; picks: Vec3[]; a: stri
     return null;
   }
 
+  /** Fitted feature for the GD&T checks: plane or axis, its extent and its fit residual. */
+  private gdtFeature(id: string): GdtFeature | null {
+    const e = this.app.doc.get(id);
+    if (!e) return null;
+    if (e.kind === "primitive") {
+      const d = (e as PrimitiveEntity).def, maxAbs = (e as PrimitiveEntity).stats?.maxAbs;
+      if (d.kind === "plane") return { plane: d, maxAbs };
+      if (d.kind === "cylinder") return { line: axisOf(d), extent: { hMin: d.hMin, hMax: d.hMax }, maxAbs };
+      if (d.kind === "cone") return { line: axisOf(d), maxAbs };
+    }
+    if (e.kind === "refline") return { line: (e as RefLineEntity).def };
+    return null;
+  }
+
   private measureRefs() {
     const A = this.refGeom(this.s.a), B = this.refGeom(this.s.b);
     const out: Measurement[] = [];
+    const ga = this.gdtFeature(this.s.a), gb = this.gdtFeature(this.s.b);
+    const gd = ga && gb ? gdtChecks(ga, gb) : ga ? gdtChecks(ga, {}) : [];
     if (A && B) {
       const deg = (r: number) => `${((r * 180) / Math.PI).toFixed(3)}°`;
       if (A.plane && B.plane) {
@@ -671,6 +688,7 @@ class MeasureTool extends Tool<{ mode: "points" | "refs"; picks: Vec3[]; a: stri
         if (other.line) out.push({ label: "Distance to axis", value: mm(distancePointLine(pt, other.line)) });
       }
     }
+    for (const g of gd) out.push({ label: g.label, value: `${g.value.toFixed(3)} ${g.unit}${g.note ? ` (${g.note})` : ""}` });
     this.set({ results: out });
   }
 
