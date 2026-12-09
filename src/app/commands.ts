@@ -115,6 +115,7 @@ export const COMMANDS: CommandDef[] = [
   { id: "exportStep", label: "STEP", icon: FileDown, tab: "export", group: "CAD", tooltip: "Export visible bodies and reference geometry to STEP (AP214)" },
   { id: "exportIges", label: "IGES", icon: FileOutput, tab: "export", group: "CAD", tooltip: "Export visible bodies and reference surfaces to IGES 5.3" },
   { id: "exportDxf", label: "DXF", icon: FileOutput, tab: "export", group: "CAD", tooltip: "Export visible sketches as 2D DXF (each in its own plane, one layer per sketch)", requires: ["sketch"] },
+  { id: "exportDrawing", label: "Drawing DXF", icon: FileDown, tab: "export", group: "CAD", tooltip: "Export visible sketches as a dimensioned 2D drawing: overall size, hole diameters and positions, centre lines", requires: ["sketch"] },
   { id: "exportStlCad", label: "STL (CAD)", icon: Download, tab: "export", group: "Mesh", tooltip: "Export tessellated bodies as STL", requires: ["body"] },
   { id: "exportStlMesh", label: "STL (Scan)", icon: Download, tab: "export", group: "Mesh", tooltip: "Export the active scan mesh as STL", requires: ["mesh"] },
   { id: "saveProject", label: "Save", icon: Save, tab: "export", group: "Project", tooltip: "Save the project (.rsf)" },

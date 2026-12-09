@@ -3,7 +3,9 @@ import type { App } from "../app/App";
 import { writeSTLBinary } from "../mesh/io/stl";
 import { saveFile } from "./files";
 import { referenceShapes } from "./referenceExport";
-import { writeDxf } from "../sketch/dxf";
+import { writeDxf, type DxfLayer } from "../sketch/dxf";
+import { drawSketch } from "../sketch/drawing";
+import { entityToSegments } from "../sketch/model";
 import { extractProfiles } from "../sketch/profiles";
 import { simplifyPolyline } from "../sketch/simplify";
 import type { KernelClient } from "../cad/KernelClient";
@@ -54,17 +56,32 @@ export async function runExport(app: App, id: string): Promise<void> {
       if (text && (await saveFile(text, `${projectName(app)}.step`, "model/step"))) app.toast("success", "STEP file saved");
       return;
     }
-    case "exportDxf": {
-      const layers = app.doc.ofKind("sketch").filter((e) => e.visible).map((e) => {
+    case "exportDxf":
+    case "exportDrawing": {
+      const drawing = id === "exportDrawing";
+      let x: number | null = null; // right edge of the previous view on the sheet
+      const layers = app.doc.ofKind("sketch").filter((e) => e.visible).flatMap((e): DxfLayer[] => {
         const { profile, openWires } = extractProfiles(e.sketch);
         const segments = [...profile.loops.flat(), ...openWires.flatMap((w) => w.segments)];
-        // a section that has not been sketched yet goes out as polylines
-        const polylines = segments.length ? [] : e.sections.map((s) => ({ points: simplifyPolyline(s.points), closed: s.closed }));
-        return { name: e.name, segments, polylines };
-      }).filter((l) => l.segments.length || l.polylines.length);
-      if (!layers.length) throw new Error("There are no visible sketches to export");
-      if (await saveFile(writeDxf(layers), `${projectName(app)}.dxf`, "application/dxf"))
-        app.toast("success", `DXF saved: ${layers.length} sketch${layers.length > 1 ? "es, one layer each" : ""}`);
+        if (!drawing) {
+          // a section that has not been sketched yet goes out as polylines
+          const polylines = segments.length ? [] : e.sections.map((s) => ({ points: simplifyPolyline(s.points), closed: s.closed }));
+          return segments.length || polylines.length ? [{ name: e.name, segments, polylines }] : [];
+        }
+        // arcs that carry a radius dimension in the sketch get one on the drawing too
+        const sized = new Set(e.sketch.constraints.filter((c) => c.type === "radius").flatMap((c) => c.refs));
+        const arcs = e.sketch.entities.filter((g) => sized.has(g.id) && !g.construction).flatMap((g) => entityToSegments(e.sketch, g));
+        const view = drawSketch(segments, arcs);
+        if (!view) return [];
+        // several views sit side by side
+        const offset: [number, number] = [x === null ? 0 : x - view.min[0], 0];
+        x = view.max[0] + offset[0];
+        return [{ name: e.name, segments, drawing: view, offset }];
+      });
+      if (!layers.length) throw new Error(drawing ? "Show a sketch with lines, arcs or circles first" : "There are no visible sketches to export");
+      const file = `${projectName(app)}${drawing ? "-drawing" : ""}.dxf`;
+      if (await saveFile(writeDxf(layers), file, "application/dxf"))
+        app.toast("success", `${drawing ? "Drawing" : "DXF"} saved: ${layers.length} sketch${layers.length > 1 ? "es, one layer each" : ""}`);
       return;
     }
     case "exportIges": {

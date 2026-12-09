@@ -156,7 +156,13 @@ preview and edit the feature afterwards. The first click on a large scan takes 1
 (*Auto sketch*, tolerance 0.1 mm by default). Round holes become single circles with a diameter
 dimension; radius dimensions on arcs are optional. *Export → DXF* writes the visible sketches in
 millimetres, each in its own plane's X/Y with one layer per sketch. STEP and IGES carry the same
-curves in 3D. Dimensions are not written to DXF.
+curves in 3D. The plain DXF has no dimensions.
+
+*Export → Drawing DXF* adds a `DIM` and a `CENTER` layer: overall width and height, the diameter of
+every circle (also a bore cut by a slot or keyway), hole positions from a central bore or else the
+lower-left corner (up to 12 holes), radii of arcs that
+have a radius dimension in the sketch, and centre lines. Several sketches are placed side by side.
+Sizes are the measured ones; use *Round sizes* in the sketch first for nominal values.
 
 ### Auto Tree
 
