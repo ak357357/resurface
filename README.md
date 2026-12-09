@@ -293,7 +293,7 @@ In the sketch editor: `L` line, `A` arc, `C` circle, `R` rectangle, `S` spline, 
 The installer isn't code-signed yet, so Windows SmartScreen may warn about it. Choose **More info →
 Run anyway**.
 
-You can open scan files (`.stl .obj .ply .ptx`) and projects (`.rsf`) with Resurface from
+You can open scan files (`.stl .obj .ply .ptx .3mf`) and projects (`.rsf`) with Resurface from
 Explorer. To build the installer yourself, see [Development](#development).
 
 ## Development

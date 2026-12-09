@@ -14,7 +14,7 @@ import type { PointsEntity } from "../core/entities";
 export const SAMPLES = SAMPLE_INFO;
 
 export async function importFiles(app: App, files?: File[]): Promise<void> {
-  const list = files ?? (await pickFiles(".stl,.obj,.ply,.ptx"));
+  const list = files ?? (await pickFiles(".stl,.obj,.ply,.ptx,.3mf"));
   if (!list.length) return;
   const firstImport = app.doc.ofKind("mesh").length === 0;
   for (const file of list) {

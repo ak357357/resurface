@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, "..", "dist");
 const DEV_URL = process.env.RESURFACE_DEV_URL; // e.g. http://localhost:5173 for live development
-const SCAN_EXTENSIONS = ["stl", "obj", "ply", "ptx"];
+const SCAN_EXTENSIONS = ["stl", "obj", "ply", "ptx", "3mf"];
 
 // Big scans: give V8 room (typed arrays live outside the heap, but parsing creates garbage).
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=8192");

@@ -35,7 +35,7 @@ describe("importMeshFile", () => {
   });
 
   it("throws a helpful error for unknown extensions", () => {
-    expect(() => importMeshFile("model.3mf", new ArrayBuffer(4))).toThrow(/unsupported file type "\.3mf".*\.stl/);
+    expect(() => importMeshFile("model.step", new ArrayBuffer(4))).toThrow(/unsupported file type "\.step".*\.stl/);
     expect(() => importMeshFile("README", new ArrayBuffer(4))).toThrow(/no extension/);
   });
 

@@ -78,7 +78,8 @@
           "stl",
           "obj",
           "ply",
-          "ptx"
+          "ptx",
+          "3mf"
         ],
         "name": "3D scan",
         "role": "Viewer"
@@ -89,5 +90,8 @@
         "role": "Editor"
       }
     ]
+  },
+  "dependencies": {
+    "fflate": "^0.8.3"
   }
 }

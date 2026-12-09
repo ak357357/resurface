@@ -5,6 +5,7 @@ import type { MeshData, PointCloudData, ProgressFn } from "../../core/types";
 import { objToImportResult, parseOBJ } from "./obj";
 import { parsePLY } from "./ply";
 import { parsePTX } from "./ptx";
+import { parse3MF } from "./threemf";
 import { parseSTL } from "./stl";
 
 /** A text file that is not an ASCII STL still "parses" as a few binary triangles of nonsense. */
@@ -21,7 +22,7 @@ function checkStl(data: ArrayBuffer, mesh: MeshData): MeshData {
 export type MeshImportResult = { kind: "mesh"; mesh: MeshData } | { kind: "points"; points: PointCloudData };
 
 /** Lower-case file extensions (with dot) understood by {@link importMeshFile}. */
-export const SUPPORTED_MESH_EXTENSIONS: readonly string[] = [".stl", ".obj", ".ply", ".ptx"];
+export const SUPPORTED_MESH_EXTENSIONS: readonly string[] = [".stl", ".obj", ".ply", ".ptx", ".3mf"];
 
 /** Lower-cased extension including the dot ("" when there is none). */
 export function fileExtension(fileName: string): string {
@@ -31,7 +32,7 @@ export function fileExtension(fileName: string): string {
 }
 
 /**
- * Import a mesh or point cloud, dispatching on the file extension (.stl .obj .ply .ptx).
+ * Import a mesh or point cloud, dispatching on the file extension (.stl .obj .ply .ptx .3mf).
  * OBJ / PLY without faces and PTX without any triangle give a point cloud. PTX intensity is
  * mapped to grey colours when the scan has no RGB.
  * @throws Error for unsupported extensions or malformed headers.
@@ -45,6 +46,8 @@ export function importMeshFile(fileName: string, data: ArrayBuffer, onProgress?:
       return objToImportResult(parseOBJ(data, onProgress));
     case ".ply":
       return parsePLY(data, onProgress);
+    case ".3mf":
+      return { kind: "mesh", mesh: parse3MF(data) };
     case ".ptx": {
       const mesh = parsePTX(data, { onProgress, intensityToGray: true });
       if (mesh.indices.length > 0) return { kind: "mesh", mesh };
