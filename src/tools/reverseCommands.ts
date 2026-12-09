@@ -14,6 +14,7 @@ import { addCircle, addLine, addPoint, createSketch, ensureOrigin, findNearest }
 import { compute } from "../app/compute";
 import { computeSection } from "./sketchTool";
 import { mergeSketch } from "../sketch/merge";
+import type { AutoAlignResult } from "../fit/autoAlign";
 
 const perpendicular = (z: Vec3): Vec3 => normalize(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z));
 
@@ -110,5 +111,19 @@ export async function autoHelixCommand(app: App): Promise<void> {
     rt.clearSelection();
     app.setActiveEntity(e.id);
     app.toast("success", `Helix: outer Ø${h.outerDiameter.toFixed(2)}, inner Ø${h.innerDiameter.toFixed(2)}, pitch ${h.pitch.toFixed(3)}, ${h.turns.toFixed(1)} turns, ${h.leftHand ? "left" : "right"} hand`);
+  });
+}
+
+/** Move the scan, with everything built on it, to a sensible coordinate system. */
+export async function autoAlignCommand(app: App): Promise<void> {
+  const mesh = app.activeMesh();
+  if (!mesh) throw new Error("Import a scan first");
+  await app.busy("Aligning", async () => {
+    const r = await compute.run<AutoAlignResult>("autoAlign", { mesh: mesh.mesh });
+    app.transformEntities(app.doc.all().map((e) => e.id), r.matrix, "Auto align");
+    app.viewer?.fitAll("iso");
+    const z = r.z === "flat face" ? "largest face on Z = 0" : "no large flat face, used the shape";
+    const x = r.x === "side walls" ? "walls along X/Y" : r.x === "shape" ? "long side along X" : "round part, rotation about Z not fixed";
+    app.toast("success", `Aligned: ${z}; ${x}; origin at ${r.origin === "centre" ? "the middle" : "the bore / shaft axis"}. Check the view, Ctrl+Z to undo.`, 8000);
   });
 }

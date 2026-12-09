@@ -146,6 +146,10 @@ export async function executeCommand(app: App, id: string): Promise<void> {
         return m.startReferenceTool(app, id);
       }
       // --------------------------------------------------------------- align
+      case "autoAlign": {
+        const m = await import("./reverseCommands");
+        return m.autoAlignCommand(app);
+      }
       case "objectAlign":
       case "transform":
       case "nPointAlign":

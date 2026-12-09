@@ -150,6 +150,18 @@ sizes (12, 16, D30, D15, R2.5). On the crankshaft scan the Revolve wizard read t
 D79.4 to D79.5 and the crank pins as D63.5. Rounded or cast faces can give a short height: check the
 preview and edit the feature afterwards. The first click on a large scan takes 10 to 20 s.
 
+### Auto Align
+
+*Align → Auto Align* puts the largest flat face on Z = 0, runs the side walls along X / Y and puts
+the origin on the bore or shaft axis (or the middle). Round parts have no fixed rotation about Z,
+and cast parts without a clear face can sit a fraction of a degree off: check the view, and use
+*Object Align* when a particular face must be the datum. Ctrl+Z undoes it.
+
+### Autosave
+
+Unsaved work is copied inside the app a few seconds after each change, closing with unsaved changes
+asks first, and the next start offers to restore. The copy is a safety net, not a project file.
+
 ### Sections to sketch and DXF
 
 *Sketch → 2D Sketch* and *Sketch → Sections* convert each cut into lines, arcs and circles

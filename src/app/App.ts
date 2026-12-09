@@ -22,6 +22,7 @@ import { compute } from "./compute";
 import { transformEntityPatch } from "./transform";
 import { lazy } from "./lazy";
 import { nextFrame } from "../core/frame";
+import { Autosave, browserStore } from "./autosave";
 
 let toastId = 1;
 const COMPARE_STATUS = "Compare: scan (left) vs CAD (right) — drag the divider; Esc to exit.";
@@ -39,8 +40,10 @@ export class App {
   /** body id -> last evaluation error */
   readonly bodyErrors = new Store<Record<string, string>>({});
   private proxyJobs = new Set<string>();
+  readonly autosave: Autosave;
 
   constructor() {
+    this.autosave = new Autosave(this, browserStore());
     this.doc.on("changed", ({ ids }) => {
       this.tool?.onDocumentChanged(ids);
       const ui = this.ui.get();

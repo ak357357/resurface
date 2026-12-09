@@ -174,6 +174,19 @@ function createWindow() {
       pendingOpen = [];
     }
   });
+  // the page asks to stay while there are unsaved changes
+  mainWindow.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: "warning",
+      buttons: ["Cancel", "Close without saving"],
+      defaultId: 0,
+      cancelId: 0,
+      title: "Resurface",
+      message: "This project has unsaved changes.",
+      detail: "The last automatic copy is offered again the next time you open Resurface.",
+    });
+    if (choice === 1) event.preventDefault();
+  });
   // external links open in the default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url);

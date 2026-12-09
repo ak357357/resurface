@@ -56,6 +56,10 @@ const jobs: Record<string, Job> = {
     const { clipByPlane } = await import("../mesh/clip");
     return clipByPlane(mesh, plane, keep, cut);
   },
+  async autoAlign({ mesh }: { mesh: MeshData }) {
+    const { autoAlign } = await import("../fit/autoAlign");
+    return autoAlign(mesh);
+  },
   async components({ mesh }: { mesh: MeshData }, progress) {
     const { connectedComponents } = await import("../mesh/topology");
     const c = connectedComponents(mesh, progress);

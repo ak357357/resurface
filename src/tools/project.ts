@@ -68,7 +68,10 @@ let lastName = "project";
 export async function saveProject(app: App): Promise<void> {
   void app.endTool(false);
   const bytes = await app.busy("Saving project", () => serializeProject(app.doc.all()));
-  if (bytes && (await saveFile(bytes, `${lastName}.rsf`, "application/octet-stream"))) app.toast("success", "Project saved");
+  if (bytes && (await saveFile(bytes, `${lastName}.rsf`, "application/octet-stream"))) {
+    app.autosave.markSaved();
+    app.toast("success", "Project saved");
+  }
 }
 
 export async function openProject(app: App): Promise<void> {
@@ -78,6 +81,7 @@ export async function openProject(app: App): Promise<void> {
 }
 
 export async function openProjectFile(app: App, file: File): Promise<void> {
+  if (app.autosave.unsaved && !confirm("Unsaved changes will be lost. Open the other project?")) return;
   await app.busy(`Opening ${file.name}`, async () => {
     const entities = deserializeProject(new Uint8Array(await file.arrayBuffer()));
     for (const e of entities) if (e.kind === "mesh") markPrepared((e as MeshEntity).mesh);

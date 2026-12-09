@@ -69,6 +69,7 @@ export const COMMANDS: CommandDef[] = [
   { id: "symmetry", label: "Symmetry", icon: FlipHorizontal2, tab: "reference", group: "Analysis", tooltip: "Find the symmetry plane of the scan", requires: ["mesh"] },
 
   // Align
+  { id: "autoAlign", label: "Auto Align", icon: Magnet, tab: "align", group: "Coordinate system", tooltip: "One click: largest flat face down on Z = 0, walls along X / Y, origin on the central bore or centre. Undo with Ctrl+Z", requires: ["mesh"] },
   { id: "objectAlign", label: "Object Align", icon: Move3d, tab: "align", group: "Coordinate system", tooltip: "Align the scan to the world coordinate system using primitives", requires: ["mesh"] },
   { id: "transform", label: "Move", icon: Orbit, tab: "align", group: "Coordinate system", tooltip: "Move/rotate the scan numerically", requires: ["mesh"] },
   { id: "nPointAlign", label: "N-Points", icon: Crosshair, tab: "align", group: "Registration", tooltip: "Align two scans by picking corresponding points", requires: ["twoMeshes"] },

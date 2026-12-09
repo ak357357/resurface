@@ -9,6 +9,7 @@ import { StatusBar, Toasts } from "./StatusBar";
 import { executeCommand, importFiles, loadSample } from "../tools/registry";
 import { desktop, toFile } from "../app/desktop";
 import type { SampleId } from "../samples/samples";
+import { RecoverDialog } from "./RecoverDialog";
 
 export function AppShell() {
   const [about, setAbout] = useState(false);
@@ -37,6 +38,26 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // warn before closing with unsaved changes, and keep the autosaved copy current
+  useEffect(() => {
+    void app.autosave.start();
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (!app.autosave.unsaved) return;
+      void app.autosave.flush();
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void app.autosave.flush();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("beforeunload", onLeave);
+      document.removeEventListener("visibilitychange", onHide);
+    };
   }, []);
 
   // Desktop shell: native menu commands and files opened from Explorer
@@ -79,6 +100,7 @@ export function AppShell() {
       <PropertyPanel />
       <StatusBar />
       <Toasts />
+      <RecoverDialog />
       {about && (
         <div className="modal-backdrop" onClick={() => setAbout(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
