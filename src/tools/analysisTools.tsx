@@ -8,6 +8,7 @@ import { Overlay } from "./overlay";
 import { Section, Field, NumberInput, Segmented, Stats, Check, Select, Slider, mm, int } from "../ui/widgets";
 import { deviationColors, robustRange, sequentialColors } from "../analysis/colormap";
 import { deviationStats, greyBeyond, percent, type DeviationStats } from "../analysis/stats";
+import { findVolumeErrors, type VolumeRegion } from "../analysis/volumeErrors";
 import type { MeshView } from "../viewer/MeshView";
 import type { BodyView } from "../viewer/views";
 import { fatSegments, lineMaterial, pointSprites } from "../viewer/draw";
@@ -60,6 +61,7 @@ interface DeviationState {
   maxDistance: number;
   stats: DeviationStats | null;
   running: boolean;
+  regions: VolumeRegion[] | null;
 }
 
 class DeviationTool extends Tool<DeviationState> {
@@ -76,7 +78,7 @@ class DeviationTool extends Tool<DeviationState> {
 
   constructor(app: App) {
     const size = app.sceneSize();
-    super(app, { target: "scan", range: 0.5, autoRange: true, tolerance: 0.1, maxDistance: Math.max(1, Math.round(size * 0.02)), stats: null, running: false });
+    super(app, { target: "scan", range: 0.5, autoRange: true, tolerance: 0.1, maxDistance: Math.max(1, Math.round(size * 0.02)), stats: null, running: false, regions: null });
     const m = app.activeMesh();
     if (!m) throw new Error("Import a mesh first");
     this.meshId = m.id;
@@ -139,6 +141,7 @@ class DeviationTool extends Tool<DeviationState> {
       this.values = values;
       this.points = this.s.target === "scan" ? mesh.positions : cad.positions;
       this.marks.clear();
+      this.set({ regions: null });
       this.computeStats();
       if (this.s.autoRange) this.set({ range: Math.max(this.s.tolerance * 2, Number(robustRange(greyBeyond(values, this.s.maxDistance), 0.99).toPrecision(2))) });
       this.applyColors();
@@ -168,6 +171,28 @@ class DeviationTool extends Tool<DeviationState> {
     this.marks.clear();
     this.marks.add(pointSprites(new Float32Array(at), "#ffffff", 10));
     this.marks.label(`${prefix}${Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(3)} mm` : "not modelled here"}`, at);
+  }
+
+  /** Patches of extra or missing material, biggest first (scan colouring only). */
+  private findRegions() {
+    const mesh = this.app.doc.get<MeshEntity>(this.meshId)?.mesh;
+    if (!mesh || !this.values || this.s.target !== "scan") return;
+    const size = this.app.sceneSize();
+    // patches under about 1/10000 of the part's footprint are scan noise
+    const regions = findVolumeErrors(mesh.positions, mesh.indices, this.values, this.s.tolerance, size * size * 1e-4);
+    this.set({ regions: regions.slice(0, 20) });
+    if (!regions.length) this.app.toast("info", "No patch of extra or missing material beyond the tolerance");
+  }
+
+  private showRegion(r: VolumeRegion) {
+    const P = this.points;
+    if (!P) return;
+    const at: Vec3 = [P[3 * r.peakVertex], P[3 * r.peakVertex + 1], P[3 * r.peakVertex + 2]];
+    this.marks.clear();
+    this.marks.add(pointSprites(new Float32Array(at), "#ffffff", 10));
+    this.marks.label(`${r.kind === "extra" ? "Extra" : "Missing"} ≈ ${r.volume.toFixed(1)} mm³`, at);
+    this.app.viewer?.controls.target.set(...at);
+    this.app.viewer?.requestRender();
   }
 
   private showWorst() {
@@ -294,6 +319,28 @@ class DeviationTool extends Tool<DeviationState> {
             Show worst point
           </button>
           <div className="note">Click anywhere on the coloured part to read the value there.</div>
+        </Section>
+        <Section title="Volume errors">
+          <button className="btn small" onClick={() => this.findRegions()} disabled={!st || s.target !== "scan"}>
+            Find extra / missing material
+          </button>
+          {s.target !== "scan" && <div className="note">Colour the scan (not the CAD) to find volume errors.</div>}
+          {s.regions && s.regions.length > 0 && (
+            <>
+              <Stats
+                rows={[
+                  ["Extra", `${s.regions.filter((r) => r.kind === "extra").reduce((a, r) => a + r.volume, 0).toFixed(1)} mm³`, "warn"],
+                  ["Missing", `${s.regions.filter((r) => r.kind === "missing").reduce((a, r) => a + r.volume, 0).toFixed(1)} mm³`, "warn"],
+                ]}
+              />
+              <div className="note">Click a patch to go to its worst point. Volumes are estimates (area × mean deviation).</div>
+              {s.regions.map((r, i) => (
+                <button key={i} className="btn small" onClick={() => this.showRegion(r)}>
+                  {r.kind === "extra" ? "Extra" : "Missing"} {r.volume.toFixed(1)} mm³ · {r.area.toFixed(0)} mm² · peak {r.peak >= 0 ? "+" : ""}{r.peak.toFixed(2)}
+                </button>
+              ))}
+            </>
+          )}
         </Section>
       </>
     );
