@@ -40,6 +40,8 @@ export interface UiState {
   toolId: string | null;
   meshDisplay: "shaded" | "wireframe" | "scan-colors";
   showGrid: boolean;
+  /** view selector cube is open (V) */
+  viewCube: boolean;
   /** split view: scan mesh (with triangle edges) left of a draggable divider, CAD bodies right */
   compare: boolean;
   /** divider position from the left edge of the viewport (0..1) */
@@ -68,6 +70,7 @@ export const initialUiState: UiState = {
   toolId: null,
   meshDisplay: "shaded",
   showGrid: true,
+  viewCube: false,
   compare: false,
   compareFraction: 0.5,
   cursor: null,

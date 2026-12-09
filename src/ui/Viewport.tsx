@@ -1,11 +1,12 @@
 import { compute } from "../app/compute";
 import { useEffect, useRef, useState } from "react";
 import {
-  MousePointer2, Brush, SquareDashed, Lasso, WandSparkles, Maximize, Box, ArrowUp, ArrowRight, ArrowDown,
+  MousePointer2, Brush, SquareDashed, Lasso, WandSparkles, Maximize, Box, ArrowUp, ArrowRight, ArrowDown, Rotate3d,
   Grid3x3, Eye, LoaderCircle, Upload, Sparkles, Palette, X, SquareSplitHorizontal,
 } from "lucide-react";
 import { app } from "../app/App";
 import { CompareDivider } from "./CompareDivider";
+import { ViewCube } from "./ViewCube";
 import type { SelectionMode } from "../app/ui-state";
 import { useEntities, useUi } from "./hooks";
 import { importFiles, openSampleMenu } from "../tools/registry";
@@ -99,6 +100,7 @@ export function Viewport() {
     >
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
       <CompareDivider />
+      <ViewCube />
 
       {hasData && toolAllowsSelection && (
         <div className="vp-toolbar top">
@@ -136,6 +138,9 @@ export function Viewport() {
       <div className="vp-toolbar right">
         <button className="icon-btn" title="Fit all (F)" onClick={() => app.viewer?.fitAll()}>
           <Maximize size={16} />
+        </button>
+        <button className="icon-btn" title="View cube (V)" onClick={() => app.ui.patch({ viewCube: !app.ui.get().viewCube })}>
+          <Rotate3d size={16} />
         </button>
         <button className="icon-btn" title="Isometric view" onClick={() => app.viewer?.fitAll("iso")}>
           <Box size={16} />

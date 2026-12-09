@@ -418,6 +418,11 @@ export class App {
   }
 
   handleKey(e: KeyboardEvent): boolean {
+    // the view cube closes first, so Esc does not also cancel the running tool
+    if (e.key === "Escape" && this.ui.get().viewCube) {
+      this.ui.patch({ viewCube: false });
+      return true;
+    }
     if (this.tool?.onKeyDown(e)) return true;
     const ctrl = e.ctrlKey || e.metaKey;
     if (ctrl && e.key.toLowerCase() === "z" && !e.shiftKey) {
@@ -448,6 +453,10 @@ export class App {
     }
     if (!ctrl && !e.altKey) {
       const k = e.key.toLowerCase();
+      if (k === "v") {
+        this.ui.patch({ viewCube: !this.ui.get().viewCube });
+        return true;
+      }
       if (k === "f") {
         this.viewer?.fitAll();
         return true;

@@ -23,7 +23,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
               {text}
             </p>
           ))}
-          <p>Mouse: right drag = thiruppa, middle drag = nagartha, wheel = zoom, F = full view.</p>
+          <p>Mouse: right drag = thiruppa, middle drag = nagartha, wheel = zoom, F = full view, V = view cube (face / edge / corner click panna andha view).</p>
         </div>
         <div className="modal-actions">
           <button className="btn primary" onClick={onClose}>

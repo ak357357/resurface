@@ -759,6 +759,52 @@ kbd {
 .viewer-label.warn {
   border-color: var(--orange);
 }
+.view-cube {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 300px;
+  padding: 8px;
+  background: rgba(19, 25, 34, 0.9);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  z-index: 6;
+  user-select: none;
+}
+.view-cube svg {
+  display: block;
+  width: 100%;
+}
+.view-cube polygon {
+  fill: #5b7089;
+  stroke: #aebdd0;
+  stroke-width: 0.008;
+  cursor: pointer;
+}
+.view-cube polygon.hover {
+  fill: var(--accent);
+}
+.view-cube text {
+  fill: var(--text-0);
+  font-size: 0.2px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+.view-cube-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.view-cube-hint {
+  margin-top: 6px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-2);
+}
 .vp-toolbar {
   position: absolute;
   display: flex;

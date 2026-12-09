@@ -273,6 +273,7 @@ Limits:
 | Right drag | Rotate around the point under the cursor |
 | Middle drag (or Shift + right drag) | Pan |
 | Wheel | Zoom at the cursor |
+| `V` | View cube: click a face, edge or corner to look from there |
 | `F` | Fit all |
 | `1`–`5` | Pick / Brush / Rectangle / Lasso / Smart select |
 | Shift / Ctrl + click | Add to / remove from the selection |

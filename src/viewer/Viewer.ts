@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { CameraControls } from "./CameraControls";
+import { viewUp } from "./viewCube";
 import { Emitter } from "../core/emitter";
 import type { Vec3 } from "../core/types";
 
@@ -413,6 +414,12 @@ export class Viewer extends Emitter<ViewerEvents> {
     }
     this.updateGrid();
     this.requestRender();
+  }
+
+  /** Look at everything from a view cube direction. */
+  viewFrom(dir: Vec3): void {
+    this.lookAlong(new THREE.Vector3(...dir).normalize().toArray(), viewUp(dir));
+    this.updateGrid();
   }
 
   /** Look perpendicular onto a plane (sketch mode). */

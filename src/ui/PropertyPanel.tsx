@@ -72,6 +72,8 @@ function QuickHelp() {
         <span>Pan (or Shift + right drag)</span>
         <kbd>Wheel</kbd>
         <span>Zoom at cursor</span>
+        <kbd>V</kbd>
+        <span>View cube</span>
         <kbd>F</kbd>
         <span>Fit all</span>
         <kbd>1 – 5</kbd>
