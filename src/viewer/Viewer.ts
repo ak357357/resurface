@@ -416,6 +416,38 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.requestRender();
   }
 
+  /** Centre and half edge of the view selector cube that holds everything visible. */
+  selectorCube(): { center: Vec3; half: number } {
+    const box = this.sceneBounds(false);
+    if (box.isEmpty()) return { center: [0, 0, 0], half: 60 };
+    const size = box.getSize(new THREE.Vector3());
+    return { center: box.getCenter(new THREE.Vector3()).toArray(), half: Math.max(size.x, size.y, size.z, 1e-3) * 0.56 };
+  }
+
+  /**
+   * Zoom out until the selector cube is on screen. The returned function goes back to the view
+   * from before, unless the user has moved it meanwhile.
+   */
+  frameSelector(): () => void {
+    const cam = this.camera;
+    const before = { position: cam.position.clone(), up: cam.up.clone(), target: this.controls.target.clone() };
+    const { center, half } = this.selectorCube();
+    const dir = cam.position.clone().sub(this.controls.target).normalize();
+    this.controls.fitSphere(new THREE.Vector3(...center), half * 1.75, dir, cam.up.clone());
+    this.requestRender();
+    const framed = cam.position.clone();
+    return () => {
+      if (!cam.position.equals(framed)) return;
+      cam.position.copy(before.position);
+      cam.up.copy(before.up);
+      this.controls.target.copy(before.target);
+      cam.lookAt(before.target);
+      cam.updateMatrixWorld();
+      this.emit("camera", undefined);
+      this.requestRender();
+    };
+  }
+
   /**
    * Draw how everything would look from `dir` into `target` (a square 2D canvas), leaving the
    * view itself where it is. Draws on the main canvas and repaints it in the same task.

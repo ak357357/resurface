@@ -761,31 +761,42 @@ kbd {
 }
 .view-cube {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 480px;
-  max-width: calc(100% - 20px);
-  padding: 8px;
-  background: rgba(19, 25, 34, 0.9);
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  z-index: 6;
+  inset: 0;
+  pointer-events: none;
   user-select: none;
-}
-.view-cube-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  z-index: 4;
 }
 .view-cube svg {
-  display: block;
-  flex: 1;
-  min-width: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.view-cube polygon {
+  fill: rgba(110, 150, 195, 0.1);
+  stroke: rgba(174, 189, 208, 0.55);
+  stroke-width: 1;
+}
+.view-cube polygon.hover {
+  fill: rgba(45, 212, 191, 0.45);
+  stroke: var(--accent);
+}
+.view-cube text {
+  fill: var(--text-0);
+  font-size: 15px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: rgba(13, 17, 23, 0.8);
+  stroke-width: 3px;
 }
 .view-cube-preview {
-  flex: 1;
-  min-width: 0;
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  width: 220px;
+  max-width: 35%;
   margin: 0;
   border: 1px solid var(--line-2);
   border-radius: 8px;
@@ -802,32 +813,26 @@ kbd {
   font-size: 12px;
   color: var(--text-0);
 }
-.view-cube polygon {
-  fill: #5b7089;
-  stroke: #aebdd0;
-  stroke-width: 0.008;
-  cursor: pointer;
-}
-.view-cube polygon.hover {
-  fill: var(--accent);
-}
-.view-cube text {
-  fill: var(--text-0);
-  font-size: 0.2px;
-  font-weight: 600;
-  text-anchor: middle;
-  dominant-baseline: central;
-  pointer-events: none;
-}
-.view-cube-buttons {
+.view-cube-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  align-items: center;
   gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 5px;
+  background: rgba(19, 25, 34, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  pointer-events: auto;
 }
-.view-cube-hint {
-  margin-top: 6px;
-  text-align: center;
+.view-cube-bar span {
+  padding: 0 6px;
   font-size: 11px;
   color: var(--text-2);
 }
@@ -1310,4 +1315,9 @@ table.holes td {
   border-radius: 3px;
   font: inherit;
   padding: 1px 4px;
+}
+
+/* no brush ring while the view cube takes the clicks */
+.viewport:has(.view-cube) .brush-cursor {
+  display: none !important;
 }

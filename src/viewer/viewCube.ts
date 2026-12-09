@@ -1,5 +1,5 @@
 /**
- * Geometry of the view selector cube (V key): every face is split into 3 x 3 cells, and a cell
+ * Geometry of the view selector (V key), a see-through cube round the model: every face is split into 3 x 3 cells, and a cell
  * stands for the direction to look from - the face itself, an edge or a corner (26 in all).
  */
 import type { Vec3 } from "../core/types";
@@ -7,7 +7,7 @@ import type { Vec3 } from "../core/types";
 export interface CubeCell {
   /** direction from the model towards the eye, components -1, 0 or 1 */
   dir: Vec3;
-  /** corners in screen coordinates: x right, y down, the cube spanning -1..1 */
+  /** corners on screen, as given by the projector */
   points: [number, number][];
 }
 
@@ -34,12 +34,29 @@ const CUTS = [-1, -0.56, 0.56, 1];
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/** The faces seen by a camera with the given screen axes and direction towards the eye. */
-export function cubeFaces(right: Vec3, up: Vec3, toEye: Vec3): CubeFace[] {
-  const screen = (p: Vec3): [number, number] => [dot(p, right), -dot(p, up)];
+/** True when the screen point lies inside the (convex) cell. */
+export function insideCell(points: [number, number][], x: number, y: number): boolean {
+  let side = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [ax, ay] = points[i];
+    const [bx, by] = points[(i + 1) % points.length];
+    const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+    if (cross === 0) continue;
+    if (side && Math.sign(cross) !== side) return false;
+    side = Math.sign(cross);
+  }
+  return side !== 0;
+}
+
+/**
+ * The faces turned towards the eye. The cube spans -1..1: `eye` is the camera position in those
+ * units and `screen` projects a cube point to the screen.
+ */
+export function cubeFaces(eye: Vec3, screen: (p: Vec3) => [number, number]): CubeFace[] {
   const out: CubeFace[] = [];
   for (const f of FACES) {
-    const facing = dot(f.n, toEye);
+    const to = [0, 1, 2].map((k) => eye[k] - f.n[k]) as Vec3;
+    const facing = dot(f.n, to) / Math.hypot(...to);
     if (facing < 0.02) continue;
     const at = (a: number, b: number): Vec3 => [0, 1, 2].map((k) => f.n[k] + f.u[k] * a + f.v[k] * b) as Vec3;
     const cells: CubeCell[] = [];
