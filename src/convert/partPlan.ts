@@ -13,7 +13,8 @@ import { addArc, addCircle, addLine, addPoint, createSketch, ensureOrigin, findN
 import { extractProfiles } from "../sketch/profiles";
 import { simplifyPolyline } from "../sketch/simplify";
 import { countersinkFinder } from "./countersink";
-import { planHoles } from "./holes";
+import { planHoles, type Hole } from "./holes";
+import { findSideHoles, plugSideHoles, sideHoleSteps } from "./sideHoles";
 import { faces, frameAt, levelError, planFeatures, type FeaturePlan, type PlanHole } from "./featurePlan";
 import { cleanMesh, defaultTolerance } from "./index";
 import { draftDeg, holeGroups, holeSketch, levelSketch, planSpacing } from "./treeSketch";
@@ -620,8 +621,26 @@ function extrudeSteps(plan: FeaturePlan, spacing: number, over: Overshoot): Tree
   return steps.concat(holeSteps(plan, plan.holes, over, () => [0, 0, 0], null));
 }
 
-export function planPart(input: MeshData): PartPlan {
-  let plan = planFeatures(input);
+/** Holes across the extrude axis; a failure here must not lose the rest of the tree. */
+function sideHoles(input: MeshData, holes: Hole[]): TreeStep[] {
+  try {
+    return sideHoleSteps(input, holes);
+  } catch {
+    return [];
+  }
+}
+
+export function planPart(scan: MeshData): PartPlan {
+  // holes across the part are cut last: planned on the scan with them closed
+  const first = planFeatures(scan);
+  let across: Hole[] = [];
+  try {
+    across = findSideHoles(scan, first.frame.zAxis);
+  } catch {
+    /* no side holes found: plan the scan as it is */
+  }
+  const input = across.length ? plugSideHoles(scan, across) : scan;
+  let plan = across.length ? planFeatures(input) : first;
   const spacing = planSpacing(plan);
   const tolerance = defaultTolerance(input);
   const { mesh } = cleanMesh(input, tolerance * 0.1);
@@ -634,7 +653,7 @@ export function planPart(input: MeshData): PartPlan {
     if (detailed.levels.length > plain.levels.length) {
       if (levelError(mesh, plain) - levelError(mesh, detailed) < 0.01) detailed = plain;
     }
-    return { type: "extrude", teeth: 0, steps: extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), meshVolume: plan.meshVolume, countersinks: countCountersinks(mesh, plain) };
+    return { type: "extrude", teeth: 0, steps: [...extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), ...sideHoles(scan, across)], meshVolume: plan.meshVolume, countersinks: countCountersinks(mesh, plain) };
   };
   // many stacked faces with much that does not turn about one axis: a crankshaft, built level by level
   if (score < (plan.stacked ? 0.6 : 0.4)) return extrude();
@@ -735,6 +754,7 @@ export function planPart(input: MeshData): PartPlan {
   for (const p of pockets)
     steps.push({ op: "cut", name: concentric(middle(p.loop.points)) ? "Cut bore and key slot" : "Cut pocket", frame: frameAt(plan, p.from), sketch: outlineSketch([p.loop], spacing, 0.08), feature: { type: "extrude", distance: p.to - p.from } });
 
+  steps.push(...sideHoles(scan, across));
   return {
     type: steps.length === 1 && score > 0.85 ? "revolve" : "mixed",
     axis: { origin: axisAt(0), dir: zAxis, length: zMax - zMin },

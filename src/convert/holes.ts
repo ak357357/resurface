@@ -62,7 +62,8 @@ export function holeNote(h: Hole): string {
 }
 
 /** Concave cylinders that go (nearly) all the way round. */
-export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
+/** `quick` skips the second, noise-sized pass: half the time, for callers that only need the clear holes. */
+export function detectHoles(input: MeshData, onProgress?: ProgressFn, opts: { quick?: boolean } = {}): Hole[] {
   const tolerance = defaultTolerance(input);
   const { mesh } = cleanMesh(forAnalysis(input), tolerance * 0.1);
   const neighbors = buildTriangleNeighbors(mesh);
@@ -79,7 +80,7 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
   // on a noisy scan the part-size tolerance breaks bores into scraps: a second pass sized to the
   // noise finds them. Both are kept, since neither finds a superset of the other.
   const noise = estimateNoise(input);
-  if (noise > 0.006) holes = merge(holes, pass(Math.min(0.12, Math.max(0.06, 8 * noise))));
+  if (noise > 0.006 && !opts.quick) holes = merge(holes, pass(Math.min(0.12, Math.max(0.06, 8 * noise))));
   const found = merge(sectionHoles(input), holes);
   // look for cones at the mouths; this can also correct the size and depth of a countersunk hole
   const mouthsOf = countersinkFinder(mesh);

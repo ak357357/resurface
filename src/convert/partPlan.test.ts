@@ -5,6 +5,8 @@ import { loadOcct } from "../cad/occt/loadOcct";
 import type { Frame, Loop2D, Vec2 } from "../core/types";
 import { planPart, type PartPlan } from "./partPlan";
 import { stlOf } from "./testShapes";
+import { planFeatures } from "./featurePlan";
+import { findSideHoles, plugSideHoles, sideHoleSteps } from "./sideHoles";
 
 const XY = (z: number): Frame => ({ origin: [0, 0, z], xAxis: [1, 0, 0], yAxis: [0, 1, 0], zAxis: [0, 0, 1] });
 const circle = (x: number, y: number, r: number): Loop2D => [{ type: "circle", center: [x, y], radius: r }];
@@ -40,6 +42,24 @@ describe("planPart", () => {
   it("treats a bracket as an extrusion", () => {
     check(k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]])] }, distance: 25 }), "extrude");
   }, 60000);
+
+  it("cuts a hole through a wall as one side hole, not a staircase of slabs", () => {
+    const block = k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [60, 0], [60, 15], [25, 15], [25, 40], [0, 40]])] }, distance: 30 });
+    const across: Frame = { origin: [43, -5, 15], xAxis: [1, 0, 0], yAxis: [0, 0, 1], zAxis: [0, 1, 0] };
+    const hole = k.extrude({ frame: across, profile: { loops: [circle(0, 0, 5)] }, distance: 30 });
+    const part = k.boolean("cut", block, hole);
+    check(part, "extrude"); // whichever axis the planner picks, the rebuild stays within 1 %
+    // with Z as the extrude axis the Y hole is a side hole: found once, plugged, then cut back as one step
+    const mesh = stlOf(k, part, 0.02, 6);
+    const side = findSideHoles(mesh, [0, 0, 1]);
+    expect(side).toHaveLength(1);
+    const steps = sideHoleSteps(mesh, side);
+    expect(steps).toHaveLength(1);
+    expect(steps[0].name).toMatch(/side hole/);
+    expect(Math.abs(Math.abs(steps[0].frame.zAxis[1]) - 1)).toBeLessThan(0.01);
+    const Z: [number, number, number] = [0, 0, 1];
+    expect(planFeatures(plugSideHoles(mesh, side), Z).levels.length).toBeLessThan(planFeatures(mesh, Z).levels.length);
+  }, 120000);
 
   it("patterns a row of holes", () => {
     const holes = [0, 1, 2, 3].map((i) => circle(15 + 20 * i, 20, 4));

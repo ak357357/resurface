@@ -24,10 +24,11 @@ const bracket = (k: OcctKernel): ShapeId => {
   return k.boolean("cut", body, k.extrude({ frame: sideways, profile: { loops: [circle(0, 0, 10)] }, distance: 10, solid: true }));
 };
 
-async function check(make: (k: OcctKernel) => ShapeId) {
+async function check(make: (k: OcctKernel) => ShapeId, skipSideHoles = false) {
   const k = await OcctKernel.create();
   const scan = stlOf(k, make(k), 0.05, 10);
-  const body = build(k, planPart(scan));
+  const plan = planPart(scan);
+  const body = build(k, skipSideHoles ? { ...plan, steps: plan.steps.filter((s) => !/side hole/.test(s.name)) } : plan);
   const result = checkModel(scan, k.tessellate(body, { linearDeflection: 0.05, angularDeflectionDeg: 10 }));
   return { result, solids: k.info(body).solids };
 }
@@ -40,8 +41,14 @@ describe("Auto Tree self check", () => {
     expect(modelProblem(result, solids)).toBeNull();
   }, 120000);
 
-  it("flags a bracket whose side hole the tree cannot make", async () => {
+  it("passes a bracket now that the tree cuts its side hole", async () => {
     const { result, solids } = await check(bracket);
+    expect(result.bad).toBe(false);
+    expect(modelProblem(result, solids)).toBeNull();
+  }, 120000);
+
+  it("flags the same bracket when the side hole step is missing", async () => {
+    const { result, solids } = await check(bracket, true);
     expect(result.bad).toBe(true);
     expect(modelProblem(result, solids)!.text).toMatch(/separate solids|from the model/);
   }, 120000);
