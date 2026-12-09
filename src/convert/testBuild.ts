@@ -1,0 +1,24 @@
+/** Build the body a part plan describes, the way Auto Tree does (for tests). */
+import type { OcctKernel } from "../cad/OcctKernel";
+import type { ShapeId } from "../cad/kernelTypes";
+import { extractProfiles } from "../sketch/profiles";
+import type { PartPlan } from "./partPlan";
+
+export function build(k: OcctKernel, plan: PartPlan): ShapeId {
+  let body: ShapeId | undefined;
+  for (const s of plan.steps) {
+    const { profile } = extractProfiles(s.sketch);
+    let tool =
+      s.feature.type === "extrude"
+        ? k.extrude({ frame: s.frame, profile, distance: s.feature.distance, draftDeg: s.feature.draftDeg })
+        : k.revolve({ frame: s.frame, profile, axisOrigin: s.feature.axisOrigin, axisDir: s.feature.axisDir, angleDeg: 360 });
+    if (s.pattern)
+      tool =
+        s.pattern.spacing === undefined
+          ? k.circularPattern(tool, s.pattern.axisOrigin, s.pattern.axisDir, s.pattern.count, 360, { fuse: true })
+          : k.linearPattern(tool, s.pattern.axisDir, s.pattern.count, s.pattern.spacing, { fuse: true });
+    if (s.mirror) body = k.boolean("cut", k.boolean("cut", body!, tool, { simplify: true }), k.mirror(tool, s.mirror), { simplify: true });
+    else body = body === undefined ? tool : k.boolean(s.op === "add" ? "union" : "cut", body, tool, { simplify: true });
+  }
+  return body!;
+}

@@ -148,6 +148,18 @@ export class Document extends Emitter<DocumentEvents> {
     });
   }
 
+  /** Change a label without its own undo step: it belongs to the step that made the entity. */
+  annotate(id: string, patch: { name: string }): void {
+    const cur = this.entities.get(id);
+    if (!cur) return;
+    const next = { ...cur, ...patch, rev: cur.rev + 1 };
+    this.entities.set(id, next);
+    const change = this.undoStack[this.undoStack.length - 1]?.changes.get(id);
+    if (change) change.after = next;
+    this.version++;
+    this.emit("changed", { ids: new Set([id]), reason: "edit" });
+  }
+
   remove(id: string): void {
     this.ensureTx("Delete", () => {
       if (!this.entities.has(id)) return;

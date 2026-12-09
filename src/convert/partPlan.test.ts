@@ -1,8 +1,8 @@
+import { build } from "./testBuild";
 import { beforeAll, describe, expect, it } from "vitest";
 import { OcctKernel } from "../cad/OcctKernel";
 import { loadOcct } from "../cad/occt/loadOcct";
 import type { Frame, Loop2D, Vec2 } from "../core/types";
-import { extractProfiles } from "../sketch/profiles";
 import { planPart, type PartPlan } from "./partPlan";
 import { stlOf } from "./testShapes";
 
@@ -18,23 +18,9 @@ describe("planPart", () => {
   }, 60000);
 
   function rebuild(plan: PartPlan): number {
-    let body: number | undefined;
-    for (const s of plan.steps) {
-      const { profile } = extractProfiles(s.sketch);
-      let tool =
-        s.feature.type === "extrude"
-          ? k.extrude({ frame: s.frame, profile, distance: s.feature.distance, draftDeg: s.feature.draftDeg })
-          : k.revolve({ frame: s.frame, profile, axisOrigin: s.feature.axisOrigin, axisDir: s.feature.axisDir, angleDeg: 360 });
-      if (s.pattern)
-        tool =
-          s.pattern.spacing === undefined
-            ? k.circularPattern(tool, s.pattern.axisOrigin, s.pattern.axisDir, s.pattern.count, 360, { fuse: true })
-            : k.linearPattern(tool, s.pattern.axisDir, s.pattern.count, s.pattern.spacing, { fuse: true });
-      if (s.mirror) body = k.boolean("cut", body!, k.mirror(tool, s.mirror), { simplify: true });
-      body = body === undefined ? tool : k.boolean(s.op === "add" ? "union" : "cut", body, tool, { simplify: true });
-    }
-    lastFaces = k.info(body!).faces;
-    return k.info(body!).volume!;
+    const body = build(k, plan);
+    lastFaces = k.info(body).faces;
+    return k.info(body).volume!;
   }
   const check = (part: number, type: PartPlan["type"]) => {
     const plan = planPart(stlOf(k, part, 0.02, 6));

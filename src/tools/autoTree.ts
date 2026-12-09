@@ -5,6 +5,7 @@ import { newId } from "../core/document";
 import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, SketchEntity } from "../core/entities";
 import type { Vec3 } from "../core/types";
 import { dot, scale, sub } from "../core/vec";
+import { modelProblem, type ModelCheck } from "../convert/checkModel";
 import type { PartPlan, TreeStep } from "../convert/partPlan";
 import { meshBounds } from "../mesh/topology";
 
@@ -82,12 +83,23 @@ export async function autoTreeCommand(app: App): Promise<void> {
     const summary = `${TYPE_LABEL[plan.type]}${plan.teeth ? `, ${plan.teeth} teeth` : ""}: ${step} steps.`;
     try {
       const k = await app.getKernel();
-      const volume = (await k.info(await app.features.ensureShape(bodyId))).volume ?? 0;
-      const diff = (Math.abs(volume - plan.meshVolume) / plan.meshVolume) * 100;
-      const advice = diff < 8 ? "Check with Deviation." : "This is a rough tree: check with Deviation, and model the odd faces by hand or use Autosurface.";
-      app.toast(diff < 2 ? "success" : "info", `${summary} Volume differs from the scan by ${diff.toFixed(1)}%. ${advice}`);
+      const shape = await app.features.ensureShape(bodyId);
+      const info = await k.info(shape);
+      const diff = (Math.abs((info.volume ?? 0) - plan.meshVolume) / plan.meshVolume) * 100;
+      // compare the scan with the body: a volume figure alone can hide a missing hole
+      const model = await k.tessellate(shape, { linearDeflection: 0.05, angularDeflectionDeg: 10 });
+      const check = await compute.run<ModelCheck>("checkModel", { scan: mesh.mesh, model: { positions: model.positions, indices: model.indices } });
+      const problem = modelProblem(check, info.solids);
+      if (problem) {
+        const name = app.doc.get(bodyId)!.name;
+        app.doc.annotate(bodyId, { name: app.doc.uniqueName(`${name} (${problem.tag})`) });
+        app.toast("error", `${summary} ${problem.text}`);
+      } else {
+        const advice = diff < 8 ? "Check with Deviation." : "This is a rough tree: check with Deviation, and model the odd faces by hand or use Autosurface.";
+        app.toast(diff < 2 ? "success" : "info", `${summary} Volume differs from the scan by ${diff.toFixed(1)}%. ${advice}`);
+      }
     } catch (e) {
-      app.toast("error", `${summary} The final body failed to build: ${e instanceof Error ? e.message : e}`);
+      app.toast("error", `${summary} The final body could not be built or checked: ${e instanceof Error ? e.message : e}`);
     }
   });
 }

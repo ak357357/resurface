@@ -213,6 +213,10 @@ const jobs: Record<string, Job> = {
     const { planPart } = await import("../convert/partPlan");
     return planPart(mesh);
   },
+  async checkModel({ scan, model }: { scan: MeshData; model: MeshData }) {
+    const { checkModel } = await import("../convert/checkModel");
+    return checkModel(scan, model);
+  },
   async detectHelix({ mesh, triangles }: { mesh: MeshData; triangles?: Uint32Array }) {
     const { detectHelix } = await import("../fit/helix");
     return detectHelix(mesh, triangles);
