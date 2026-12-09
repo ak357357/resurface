@@ -1,16 +1,18 @@
 /** Turn sketch geometry into a dimensioned 2D drawing: overall size, hole sizes and positions. */
 import type { Segment2D, Vec2 } from "../core/types";
-import { circleThrough } from "./fit2d";
+import { circleThrough, fitCircle2D } from "./fit2d";
 import { sampleSegment } from "./geom2d";
 
 export type Dimension =
   /** distance between p1 and p2 along X (`axis` 0) or Y (1), with the dimension line at `line` */
   | { kind: "linear"; axis: 0 | 1; p1: Vec2; p2: Vec2; line: number }
-  | { kind: "diameter" | "radius"; center: Vec2; radius: number; angle: number };
+  | { kind: "diameter" | "radius"; center: Vec2; radius: number; angle: number; text?: string };
 
 export interface Drawing {
   dimensions: Dimension[];
   centreLines: [Vec2, Vec2][];
+  /** pitch circles, drawn with the centre lines */
+  centreCircles: { center: Vec2; radius: number }[];
   textHeight: number;
   /** extent of the geometry and its dimensions */
   min: Vec2;
@@ -47,10 +49,46 @@ function interruptedCircles(segments: Segment2D[]): Circle[] {
   return groups.filter((g) => g.sweep >= (250 * Math.PI) / 180).map(({ center, radius }) => ({ center, radius }));
 }
 
+/** Three or more holes of one size on a common circle. */
+function boltCircles(circles: Circle[]): { center: Vec2; radius: number; holes: Circle[] }[] {
+  const found: { center: Vec2; radius: number; holes: Circle[] }[] = [];
+  const sizes: Circle[][] = [];
+  for (const c of circles) {
+    const same = sizes.find((g) => Math.abs(g[0].radius - c.radius) < Math.max(0.15, c.radius * 0.02));
+    if (same) same.push(c);
+    else sizes.push([c]);
+  }
+  for (const holes of sizes) {
+    if (holes.length < 3) continue;
+    const fit = fitCircle2D(holes.map((h) => h.center));
+    if (!fit || fit.stats.maxAbs > Math.max(0.3, fit.radius * 0.005)) continue;
+    // any three points make a circle; with three, ask for equal spacing too
+    if (holes.length === 3) {
+      const d = holes.map((h, i) => Math.hypot(h.center[0] - holes[(i + 1) % 3].center[0], h.center[1] - holes[(i + 1) % 3].center[1]));
+      if (Math.max(...d) - Math.min(...d) > Math.max(0.5, fit.radius * 0.01)) continue;
+    }
+    // four holes at the corners of a rectangle are dimensioned by X / Y, not by a pitch circle
+    const angles = holes.map((h) => Math.atan2(h.center[1] - fit.center[1], h.center[0] - fit.center[0])).sort((a, b) => a - b);
+    const steps = angles.map((a, i) => (angles[(i + 1) % angles.length] - a + 2 * Math.PI) % (2 * Math.PI));
+    if (holes.length === 4 && Math.max(...steps) - Math.min(...steps) > 0.03) continue;
+    found.push({ center: fit.center, radius: fit.radius, holes });
+  }
+  return found;
+}
+
+export interface DrawingOptions {
+  textHeight?: number;
+  /** dimension circles and their positions */
+  holes?: boolean;
+  /** overall sizes */
+  width?: boolean;
+  height?: boolean;
+}
+
 /** More holes than this and their position dimensions only clutter the sheet. */
 const MAX_POSITIONED = 12;
 
-export function drawSketch(segments: Segment2D[], radiusArcs: Segment2D[] = []): Drawing | null {
+export function drawSketch(segments: Segment2D[], radiusArcs: Segment2D[] = [], opts: DrawingOptions = {}): Drawing | null {
   const pts = segments.flatMap((s) => sampleSegment(s, { chordTol: 0.01, maxSegments: 360 }));
   if (!pts.length) return null;
   const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
@@ -60,17 +98,30 @@ export function drawSketch(segments: Segment2D[], radiusArcs: Segment2D[] = []):
       max[i] = Math.max(max[i], p[i]);
     }
   const size = Math.max(max[0] - min[0], max[1] - min[1]);
-  const textHeight = Math.min(5, Math.max(1, size / 70));
+  const textHeight = opts.textHeight ?? Math.min(5, Math.max(1, size / 70));
   const step = textHeight * 2.5;
-  const circles: Circle[] = [...segments.flatMap((s) => (s.type === "circle" ? [s] : [])), ...interruptedCircles(segments)];
+  const circles: Circle[] = opts.holes === false ? [] : [...segments.flatMap((s) => (s.type === "circle" ? [s] : [])), ...interruptedCircles(segments)];
   // a bore in the middle of the part is the natural datum; otherwise the lower-left corner
   const middle = circles.find((c) => Math.hypot(c.center[0] - (min[0] + max[0]) / 2, c.center[1] - (min[1] + max[1]) / 2) < size * 0.02);
   const datum: Vec2 = middle ? middle.center : [min[0], min[1]];
   const dimensions: Dimension[] = [];
   const centreLines: [Vec2, Vec2][] = [];
 
+  const pitch = boltCircles(circles);
+  const onPitch = new Set(pitch.flatMap((p) => p.holes));
+  for (const p of pitch) {
+    const [first] = p.holes;
+    dimensions.push({ kind: "diameter", center: first.center, radius: first.radius, angle: Math.PI / 4, text: `${p.holes.length} x %%c${Math.round(first.radius * 200) / 100}` });
+    dimensions.push({ kind: "diameter", center: p.center, radius: p.radius, angle: (3 * Math.PI) / 4, text: `PCD %%c${Math.round(p.radius * 200) / 100}` });
+  }
+  // labels of concentric circles point different ways so they do not overprint
+  const labelled: Circle[] = [];
   for (const c of circles) {
-    dimensions.push({ kind: "diameter", center: c.center, radius: c.radius, angle: Math.PI / 4 });
+    if (!onPitch.has(c)) {
+      const inner = labelled.filter((o) => Math.hypot(o.center[0] - c.center[0], o.center[1] - c.center[1]) < textHeight).length;
+      labelled.push(c);
+      dimensions.push({ kind: "diameter", center: c.center, radius: c.radius, angle: Math.PI / 4 - (inner % 4) * (Math.PI / 6) });
+    }
     const [x, y] = c.center, r = c.radius + textHeight;
     centreLines.push([[x - r, y], [x + r, y]], [[x, y - r], [x, y + r]]);
   }
@@ -82,11 +133,13 @@ export function drawSketch(segments: Segment2D[], radiusArcs: Segment2D[] = []):
 
   // baseline dimensions from the datum to each hole centre, shortest innermost
   const outer: [number, number] = [step, step];
-  if (circles.length <= MAX_POSITIONED)
+  if (circles.length - onPitch.size <= MAX_POSITIONED)
     for (const axis of [0, 1] as const) {
       const seen: number[] = [];
       const reach = (c: Circle) => Math.abs(c.center[axis] - datum[axis]);
-      for (const c of [...circles].sort((a, b) => reach(a) - reach(b))) {
+      // holes on a pitch circle are placed by the circle: only its centre needs a position
+      const placed = [...circles.filter((c) => !onPitch.has(c)), ...pitch.map((p) => ({ center: p.center, radius: p.radius }))];
+      for (const c of placed.sort((a, b) => reach(a) - reach(b))) {
         const v = c.center[axis];
         if (seen.some((s) => Math.abs(s - v) < 0.1) || reach(c) < 0.1) continue;
         seen.push(v);
@@ -95,12 +148,13 @@ export function drawSketch(segments: Segment2D[], radiusArcs: Segment2D[] = []):
       }
     }
   // overall width and height, outermost
-  dimensions.push({ kind: "linear", axis: 0, p1: min, p2: [max[0], min[1]], line: min[1] - outer[0] });
-  dimensions.push({ kind: "linear", axis: 1, p1: min, p2: [min[0], max[1]], line: min[0] - outer[1] });
+  if (opts.width !== false) dimensions.push({ kind: "linear", axis: 0, p1: min, p2: [max[0], min[1]], line: min[1] - outer[0] });
+  if (opts.height !== false) dimensions.push({ kind: "linear", axis: 1, p1: min, p2: [min[0], max[1]], line: min[0] - outer[1] });
 
   return {
     dimensions,
     centreLines,
+    centreCircles: pitch.map((p) => ({ center: p.center, radius: p.radius })),
     textHeight,
     min: [min[0] - outer[1] - step, min[1] - outer[0] - step],
     max: [max[0] + step * 2, max[1] + step],

@@ -217,6 +217,7 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "exportIges":
       case "exportDxf":
       case "exportDrawing":
+      case "exportSheet":
       case "exportStlCad":
       case "exportStlMesh": {
         const m = await import("./exportCommands");

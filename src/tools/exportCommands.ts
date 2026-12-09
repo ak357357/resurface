@@ -5,6 +5,7 @@ import { saveFile } from "./files";
 import { referenceShapes } from "./referenceExport";
 import { writeDxf, type DxfLayer } from "../sketch/dxf";
 import { drawSketch } from "../sketch/drawing";
+import { buildSheet } from "../sketch/sheet";
 import { entityToSegments } from "../sketch/model";
 import { extractProfiles } from "../sketch/profiles";
 import { simplifyPolyline } from "../sketch/simplify";
@@ -89,6 +90,25 @@ export async function runExport(app: App, id: string): Promise<void> {
       const file = `${projectName(app)}${drawing ? "-drawing" : ""}.dxf`;
       if (await saveFile(writeDxf(layers), file, "application/dxf"))
         app.toast("success", `${drawing ? "Drawing" : "DXF"} saved: ${layers.length} sketch${layers.length > 1 ? "es, one layer each" : ""}`);
+      return;
+    }
+    case "exportSheet": {
+      const text = await app.busy("Drawing the views", async () => {
+        const k = await app.getKernel();
+        const parts = [];
+        for (const s of await bodyShapes(app)) parts.push(await k.tessellate(s.id, { linearDeflection: 0.02, angularDeflectionDeg: 6 }));
+        const positions = new Float32Array(parts.reduce((n, p) => n + p.positions.length, 0));
+        const indices = new Uint32Array(parts.reduce((n, p) => n + p.indices.length, 0));
+        let v = 0, i = 0;
+        for (const p of parts) {
+          positions.set(p.positions, v * 3);
+          for (const x of p.indices) indices[i++] = x + v;
+          v += p.positions.length / 3;
+        }
+        const now = new Date();
+        return writeDxf(buildSheet({ positions, indices }, { title: projectName(app), date: now.toLocaleDateString("en-GB") }));
+      });
+      if (text && (await saveFile(text, `${projectName(app)}-A3.dxf`, "application/dxf"))) app.toast("success", "A3 drawing saved");
       return;
     }
     case "exportIges": {

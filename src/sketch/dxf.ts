@@ -4,6 +4,12 @@ import { sampleSegment } from "./geom2d";
 import { circleThrough } from "./fit2d";
 import type { Dimension, Drawing } from "./drawing";
 
+export interface DxfText {
+  at: Vec2;
+  text: string;
+  height: number;
+}
+
 export interface DxfLayer {
   name: string;
   segments: Segment2D[];
@@ -11,6 +17,9 @@ export interface DxfLayer {
   polylines?: { points: Vec2[]; closed: boolean }[];
   /** dimensions and centre lines, written to the DIM and CENTER layers */
   drawing?: Drawing;
+  /** hidden edges, written dashed to the HIDDEN layer */
+  hidden?: Segment2D[];
+  texts?: DxfText[];
   /** shift of everything in this layer on the sheet */
   offset?: Vec2;
 }
@@ -33,11 +42,13 @@ export function writeDxf(layers: DxfLayer[]): string {
 
   put(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 9, "$INSUNITS", 70, 4, 0, "ENDSEC");
   const dimensioned = layers.some((l) => l.drawing);
-  const all = dimensioned ? [...names, "DIM", "CENTER"] : names;
+  const dashed = layers.some((l) => l.hidden?.length);
+  const all = [...names, ...(dimensioned ? ["DIM", "CENTER"] : []), ...(dashed ? ["HIDDEN"] : [])];
   put(0, "SECTION", 2, "TABLES");
-  put(0, "TABLE", 2, "LTYPE", 70, 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, "0.0", 0, "ENDTAB");
+  put(0, "TABLE", 2, "LTYPE", 70, 2, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, "0.0");
+  put(0, "LTYPE", 2, "DASHED", 70, 0, 3, "Hidden line", 72, 65, 73, 2, 40, "4.5", 49, "3.0", 49, "-1.5", 0, "ENDTAB");
   put(0, "TABLE", 2, "LAYER", 70, all.length);
-  all.forEach((n, i) => put(0, "LAYER", 2, n, 70, 0, 62, (i % 6) + 1, 6, "CONTINUOUS"));
+  all.forEach((n, i) => put(0, "LAYER", 2, n, 70, 0, 62, (i % 6) + 1, 6, n === "HIDDEN" ? "DASHED" : "CONTINUOUS"));
   put(0, "ENDTAB", 0, "ENDSEC");
 
   // each dimension draws itself from its own anonymous block
@@ -80,7 +91,8 @@ export function writeDxf(layers: DxfLayer[]): string {
     const name = names[i];
     offset = layer.offset ?? [0, 0];
     for (const [a, b] of layer.drawing?.centreLines ?? []) line("CENTER", a, b);
-    const polyline = (points: Vec2[], closed: boolean) => {
+    const polyline = (points: Vec2[], closed: boolean, on = name) => {
+      const name = on;
       put(0, "POLYLINE", 8, name, 66, 1, 70, closed ? 1 : 0);
       for (const p of points) {
         put(0, "VERTEX", 8, name);
@@ -88,28 +100,39 @@ export function writeDxf(layers: DxfLayer[]): string {
       }
       put(0, "SEQEND", 8, name);
     };
-    for (const s of layer.segments) {
+    for (const c of layer.drawing?.centreCircles ?? []) {
+      put(0, "CIRCLE", 8, "CENTER");
+      at(10, c.center);
+      put(40, num(c.radius));
+    }
+    for (const t of layer.texts ?? []) {
+      put(0, "TEXT", 8, name);
+      at(10, t.at);
+      put(40, num(t.height), 1, t.text);
+    }
+    for (const [list, on] of [[layer.segments, name], [layer.hidden ?? [], "HIDDEN"]] as const)
+    for (const s of list) {
       if (s.type === "line") {
-        put(0, "LINE", 8, name);
+        put(0, "LINE", 8, on);
         at(10, s.a);
         at(11, s.b);
       } else if (s.type === "circle") {
-        put(0, "CIRCLE", 8, name);
+        put(0, "CIRCLE", 8, on);
         at(10, s.center);
         put(40, num(s.radius));
       } else if (s.type === "arc") {
         const c = circleThrough(s.start, s.mid, s.end);
         if (!c) {
-          polyline([s.start, s.end], false);
+          polyline([s.start, s.end], false, on);
           continue;
         }
         // DXF arcs run counter-clockwise from the first angle to the second
         const ccw = (s.mid[0] - s.start[0]) * (s.end[1] - s.start[1]) - (s.mid[1] - s.start[1]) * (s.end[0] - s.start[0]) > 0;
         const [from, to] = ccw ? [s.start, s.end] : [s.end, s.start];
-        put(0, "ARC", 8, name);
+        put(0, "ARC", 8, on);
         at(10, c);
         put(40, num(Math.hypot(s.start[0] - c[0], s.start[1] - c[1])), 50, num(degrees(c, from)), 51, num(degrees(c, to)));
-      } else polyline(sampleSegment(s, { chordTol: 0.01, maxSegments: 2000 }), false);
+      } else polyline(sampleSegment(s, { chordTol: 0.01, maxSegments: 2000 }), false, on);
     }
     for (const p of layer.polylines ?? []) polyline(p.points, p.closed);
   });
@@ -129,7 +152,11 @@ interface DimensionShape {
   rotation: number;
 }
 
-const size = (v: number) => String(Math.round(v * 100) / 100);
+/** Two decimals; 119.99 from a faceted circle reads as 120. */
+const size = (v: number) => {
+  const tenth = Math.round(v * 10) / 10;
+  return String(Math.abs(v - tenth) < 0.015 ? tenth : Math.round(v * 100) / 100);
+};
 
 /** Open arrow head with its tip at `tip`, pointing along `dir` (unit vector). */
 function arrow(tip: Vec2, dir: Vec2, length: number): [Vec2, Vec2][] {
@@ -171,7 +198,7 @@ function dimensionShape(d: Dimension, h: number): DimensionShape {
     def: diameter ? at(-d.radius) : d.center,
     points: [rim],
     lines: [[rim, end], ...arrow(rim, [-u[0], -u[1]], h)],
-    text: diameter ? `%%c${size(2 * d.radius)}` : `R${size(d.radius)}`,
+    text: d.text ?? (diameter ? `%%c${size(2 * d.radius)}` : `R${size(d.radius)}`),
     textAt: at(d.radius + h * 3.2),
     rotation: 0,
   };

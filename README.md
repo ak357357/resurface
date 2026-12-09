@@ -176,6 +176,22 @@ lower-left corner (up to 12 holes), radii of arcs that
 have a radius dimension in the sketch, and centre lines. Several sketches are placed side by side.
 Sizes are the measured ones; use *Round sizes* in the sketch first for nominal values.
 
+### A3 drawing
+
+*Export → A3 Drawing* draws the visible bodies as front, top and left views (first angle) on an A3
+sheet with hidden lines, overall sizes, hole sizes and positions, `N x Ø` and `PCD Ø` for bolt
+circles, and a title block. It is a DXF with the geometry at 1:1 (the sheet is scaled around it).
+Make a body first (for example with Auto Tree). It is a starting drawing: tolerances, threads,
+sections and material are for you to add.
+
+### Small helpers
+
+- **Units / scale** (*Mesh → Units*): fix a scan that came in inches or metres.
+- **Hole table**: after *Detect holes*, with *Save CSV*.
+- **Sketch dimensions**: pick a line, click empty space and type the length; click a label to edit.
+- **Deviation**: click the scan to read the gap there, or *Show worst point*.
+- Long scan calculations can be cancelled, and **Help** in the top bar lists the usual steps.
+
 ### Auto Tree
 
 *Model → Auto Tree* turns a scan of a machined part into an editable, numbered feature tree.
