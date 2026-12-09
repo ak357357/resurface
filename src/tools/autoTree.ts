@@ -81,6 +81,7 @@ export async function autoTreeCommand(app: App): Promise<void> {
 
     app.setActiveEntity(bodyId);
     const summary = `${TYPE_LABEL[plan.type]}${plan.teeth ? `, ${plan.teeth} teeth` : ""}: ${step} steps.`;
+    const notModelled = plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
     try {
       const k = await app.getKernel();
       const shape = await app.features.ensureShape(bodyId);
@@ -93,13 +94,13 @@ export async function autoTreeCommand(app: App): Promise<void> {
       if (problem) {
         const name = app.doc.get(bodyId)!.name;
         app.doc.annotate(bodyId, { name: app.doc.uniqueName(`${name} (${problem.tag})`) });
-        app.toast("error", `${summary} ${problem.text}`);
+        app.toast("error", `${summary} ${problem.text}${notModelled}`, 15000);
       } else {
         const advice = diff < 8 ? "Check with Deviation." : "This is a rough tree: check with Deviation, and model the odd faces by hand or use Autosurface.";
-        app.toast(diff < 2 ? "success" : "info", `${summary} Volume differs from the scan by ${diff.toFixed(1)}%. ${advice}`);
+        app.toast(diff < 2 && !notModelled ? "success" : "info", `${summary} Volume differs from the scan by ${diff.toFixed(1)}%. ${advice}${notModelled}`, notModelled ? 10000 : undefined);
       }
     } catch (e) {
-      app.toast("error", `${summary} The final body could not be built or checked: ${e instanceof Error ? e.message : e}`);
+      app.toast("error", `${summary} The final body could not be built or checked: ${e instanceof Error ? e.message : e}${notModelled}`);
     }
   });
 }

@@ -1,18 +1,19 @@
 /** List of detected holes with sizes and positions, savable as CSV (opens in Excel). */
 import type { App } from "../app/App";
 import type { BoltCircle, Hole } from "../convert/holes";
-import { metricMatch } from "../convert/holes";
+import { holeNote, metricMatch } from "../convert/holes";
 import { Section } from "../ui/widgets";
 import { Tool } from "./Tool";
 import { saveFile } from "./files";
 
 export function holeCsv(holes: Hole[], circles: BoltCircle[]): string {
   const f = (v: number) => v.toFixed(2);
-  const rows: (string | number)[][] = [["No", "Diameter mm", "Depth mm", "Thread match", "X mm", "Y mm", "Z mm"]];
-  holes.forEach((h, i) => rows.push([i + 1, f(h.diameter), f(h.depth), metricMatch(h.diameter) ?? "", ...h.center.map(f)]));
+  const rows: (string | number)[][] = [["No", "Diameter mm", "Depth mm", "Thread match", "X mm", "Y mm", "Z mm", "Note"]];
+  holes.forEach((h, i) => rows.push([i + 1, f(h.diameter), f(h.depth), metricMatch(h.diameter) ?? "", ...h.center.map(f), holeNote(h)]));
   if (circles.length) rows.push([], ["Bolt circle", "PCD mm", "Holes", "Hole diameter mm", "Equally spaced", "Centre X", "Centre Y", "Centre Z"]);
   circles.forEach((c, i) => rows.push([i + 1, f(c.diameter), c.count, f(c.holeDiameter), c.equallySpaced ? "yes" : "no", ...c.center.map(f)]));
-  return rows.map((r) => r.join(",")).join("\r\n") + "\r\n";
+  // the byte order mark makes Excel read Ø and × correctly
+  return "\uFEFF" + rows.map((r) => r.join(",")).join("\r\n") + "\r\n";
 }
 
 class HoleTable extends Tool {
@@ -42,6 +43,7 @@ class HoleTable extends Tool {
                 <th>X</th>
                 <th>Y</th>
                 <th>Z</th>
+                <th>Note</th>
               </tr>
             </thead>
             <tbody>
@@ -53,6 +55,7 @@ class HoleTable extends Tool {
                   {h.center.map((v, k) => (
                     <td key={k}>{v.toFixed(1)}</td>
                   ))}
+                  <td>{holeNote(h)}</td>
                 </tr>
               ))}
             </tbody>

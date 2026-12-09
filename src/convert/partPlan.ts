@@ -12,6 +12,8 @@ import { mergeSketch } from "../sketch/merge";
 import { addArc, addCircle, addLine, addPoint, createSketch, ensureOrigin, findNearest, type Sketch } from "../sketch/model";
 import { extractProfiles } from "../sketch/profiles";
 import { simplifyPolyline } from "../sketch/simplify";
+import { countersinkFinder } from "./countersink";
+import { planHoles } from "./holes";
 import { faces, frameAt, levelError, planFeatures, type FeaturePlan, type PlanHole } from "./featurePlan";
 import { cleanMesh, defaultTolerance } from "./index";
 import { draftDeg, holeGroups, holeSketch, levelSketch, planSpacing } from "./treeSketch";
@@ -45,6 +47,19 @@ export interface PartPlan {
   teeth: number;
   steps: TreeStep[];
   meshVolume: number;
+  /** countersunk hole mouths found in the scan; the tree does not cut them */
+  countersinks: number;
+}
+
+/** Countersunk mouths of the holes of a plan. Those on a turned axis are part of the revolve outline. */
+function countCountersinks(mesh: MeshData, plan: FeaturePlan, axis?: Vec2): number {
+  const mouthsOf = countersinkFinder(mesh);
+  const holes = planHoles(plan).filter((h) => !axis || Math.hypot(dot(h.center, plan.frame.xAxis) - axis[0], dot(h.center, plan.frame.yAxis) - axis[1]) > 1);
+  // one hole seen in several levels must be counted once
+  const found = new Set<string>();
+  for (const h of holes)
+    for (const m of mouthsOf(h.def)) found.add([dot(h.center, plan.frame.xAxis), dot(h.center, plan.frame.yAxis), dot(h.def.origin, plan.frame.zAxis) + m.at].map((v) => Math.round(v)).join());
+  return found.size;
 }
 
 /** Axis position, in plan coordinates, that most side faces turn about, and the share that does. */
@@ -588,7 +603,7 @@ export function planPart(input: MeshData): PartPlan {
     if (detailed.levels.length > plain.levels.length) {
       if (levelError(mesh, plain) - levelError(mesh, detailed) < 0.01) detailed = plain;
     }
-    return { type: "extrude", teeth: 0, steps: extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), meshVolume: plan.meshVolume };
+    return { type: "extrude", teeth: 0, steps: extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), meshVolume: plan.meshVolume, countersinks: countCountersinks(mesh, plain) };
   };
   // many stacked faces with much that does not turn about one axis: a crankshaft, built level by level
   if (score < (plan.stacked ? 0.6 : 0.4)) return extrude();
@@ -691,5 +706,6 @@ export function planPart(input: MeshData): PartPlan {
     teeth: zones.reduce((m, z) => Math.max(m, z.count), 0),
     steps,
     meshVolume: plan.meshVolume,
+    countersinks: countCountersinks(mesh, plan, center),
   };
 }

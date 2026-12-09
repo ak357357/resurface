@@ -4,10 +4,11 @@ import { loadOcct } from "../cad/occt/loadOcct";
 import type { ShapeId } from "../cad/kernelTypes";
 import type { MeshData } from "../core/types";
 import { WORLD_FRAME } from "../core/vec";
-import { detectHoles, type Hole } from "./holes";
+import { holeCsv } from "../tools/holeTable";
+import { detectHoles, holeNote, type Hole } from "./holes";
 import { planPart } from "./partPlan";
 import { build } from "./testBuild";
-import { circle, rect, stlOf } from "./testShapes";
+import { circle, rect, stlOf, TEST_SHAPES } from "./testShapes";
 
 /** 120 x 80 x 15 plate: four counterbored holes (6.6 through, 11 x 6.5 deep) and one 8 mm blind hole, 9 deep */
 function plate(k: OcctKernel): ShapeId {
@@ -45,5 +46,30 @@ describe("holes of a plate", () => {
     for (let i = 0; i < t.positions.length; i += 3)
       if (Math.abs(Math.hypot(t.positions[i], t.positions[i + 1]) - 4) < 0.05) floor = Math.min(floor, t.positions[i + 2]);
     expect(Math.abs(floor - 6)).toBeLessThan(0.1);
+  }, 120000);
+});
+
+describe("countersinks", () => {
+  it("notes the countersink of a hole instead of losing it", async () => {
+    const k = await OcctKernel.create();
+    const mesh = stlOf(k, TEST_SHAPES.countersink(k), 0.02, 6);
+    const holes = detectHoles(mesh);
+    expect(holes).toHaveLength(1);
+    const [h] = holes;
+    expect(Math.abs(h.diameter - 8)).toBeLessThan(0.1);
+    expect(Math.abs(h.countersink!.diameter - 16)).toBeLessThan(0.3);
+    expect(Math.abs(h.countersink!.angleDeg - 90)).toBeLessThan(3);
+    expect(holeNote(h)).toMatch(/^C'sink Ø1[56](\.\d)? × (8[789]|9[0123])°$/);
+    expect(holeCsv(holes, [])).toContain("Note");
+    expect(holeCsv(holes, [])).toContain(holeNote(h));
+    expect(planPart(mesh).countersinks).toBe(1);
+  }, 120000);
+
+  it("finds none on plain and counterbored holes or a rounded edge", async () => {
+    const k = await OcctKernel.create();
+    const body = plate(k);
+    expect(detectHoles(stlOf(k, body, 0.02, 6)).filter((h) => h.countersink)).toEqual([]);
+    expect(planPart(stlOf(k, body, 0.02, 6)).countersinks).toBe(0);
+    expect(detectHoles(stlOf(k, TEST_SHAPES.boss(k), 0.02, 6)).filter((h) => h.countersink)).toEqual([]);
   }, 120000);
 });

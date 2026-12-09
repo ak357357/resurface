@@ -5,7 +5,8 @@ import { fitCircle2D } from "../fit/fit2d";
 import { buildTriangleNeighbors } from "../mesh/topology";
 import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
 import { forAnalysis } from "./analysisMesh";
-import { planFeatures } from "./featurePlan";
+import { countersinkFinder, type Countersink, type Mouth } from "./countersink";
+import { planFeatures, type FeaturePlan } from "./featurePlan";
 import { segmentMesh } from "./segment";
 
 export interface Hole {
@@ -14,6 +15,7 @@ export interface Hole {
   depth: number;
   /** middle of the hole on its axis */
   center: Vec3;
+  countersink?: Countersink;
 }
 
 export interface BoltCircle {
@@ -45,6 +47,15 @@ const basis = (z: Vec3): [Vec3, Vec3] => {
   const x = normalize(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z));
   return [x, cross(z, x)];
 };
+
+const short = (v: number) => String(Number(v.toFixed(1)));
+
+/** Shop note of a hole for the table and CSV. */
+export function holeNote(h: Hole): string {
+  const notes: string[] = [];
+  if (h.countersink) notes.push(`C'sink Ø${short(h.countersink.diameter)} × ${Math.round(h.countersink.angleDeg)}°`);
+  return notes.join("; ");
+}
 
 /** Concave cylinders that go (nearly) all the way round. */
 export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
@@ -108,7 +119,26 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
       center: add(g.def.origin, scale(axis, (hMin + hMax) / 2)),
     });
   }
-  return merge(sectionHoles(input), holes).sort((a, c) => c.diameter - a.diameter);
+  const found = merge(sectionHoles(input), holes);
+  // look for cones at the mouths; this can also correct the size and depth of a countersunk hole
+  const mouthsOf = countersinkFinder(mesh);
+  return merge(found.map((h) => withCountersink(h, mouthsOf(h.def))), []).sort((a, c) => c.diameter - a.diameter);
+}
+
+function withCountersink(hole: Hole, mouths: Mouth[]): Hole {
+  if (!mouths.length) return hole;
+  const widest = mouths.reduce((a, b) => (b.diameter > a.diameter ? b : a));
+  const radius = Math.min(...mouths.map((m) => m.radius));
+  const off = Math.abs(radius - hole.def.radius) > 0.1;
+  const hMin = Math.min(hole.def.hMin, ...mouths.map((m) => m.at)), hMax = Math.max(hole.def.hMax, ...mouths.map((m) => m.at));
+  const def = { ...hole.def, radius: off ? radius : hole.def.radius, hMin, hMax };
+  return {
+    def,
+    diameter: 2 * def.radius,
+    depth: hMax - hMin,
+    center: add(def.origin, scale(def.axis, (hMin + hMax) / 2)),
+    countersink: { diameter: widest.diameter, angleDeg: widest.angleDeg },
+  };
 }
 
 /** Round loops in cross-sections: finds the short or noisy bores that surface fitting misses. */
@@ -119,6 +149,11 @@ function sectionHoles(input: MeshData): Hole[] {
   } catch {
     return []; // not a prismatic part
   }
+  return planHoles(plan);
+}
+
+/** The holes and bores of a plan, as hole entries. */
+export function planHoles(plan: FeaturePlan): Hole[] {
   const { xAxis, yAxis, zAxis } = plan.frame;
   const bores = plan.levels.flatMap((l) => l.circles.filter((c) => c.bore).map((c) => ({ ...c, from: l.from, to: l.to })));
   return [...plan.holes, ...bores].map((h) => {
