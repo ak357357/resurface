@@ -2,6 +2,7 @@
 import type { CylinderDef, MeshData, ProgressFn, Vec2, Vec3 } from "../core/types";
 import { add, cross, dot, normalize, scale, sub } from "../core/vec";
 import { fitCircle2D } from "../fit/fit2d";
+import { estimateNoise } from "../mesh/noise";
 import { buildTriangleNeighbors } from "../mesh/topology";
 import { cleanMesh, defaultTolerance, noiseAngleDeg } from "./index";
 import { forAnalysis } from "./analysisMesh";
@@ -65,14 +66,31 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
   const tolerance = defaultTolerance(input);
   const { mesh } = cleanMesh(forAnalysis(input), tolerance * 0.1);
   const neighbors = buildTriangleNeighbors(mesh);
-  const P = mesh.positions, I = mesh.indices;
+  const P = mesh.positions;
   const b = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   for (let i = 0; i < P.length; i++) {
     b.min[i % 3] = Math.min(b.min[i % 3], P[i]);
     b.max[i % 3] = Math.max(b.max[i % 3], P[i]);
   }
   const size = Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
-  const seg = segmentMesh(mesh, { tolerance, angleTolDeg: noiseAngleDeg(mesh, neighbors), size, neighbors, onProgress });
+  const angleTolDeg = noiseAngleDeg(mesh, neighbors);
+  const pass = (tol: number) => cylinderHoles(mesh, segmentMesh(mesh, { tolerance: tol, angleTolDeg, size, neighbors, onProgress }));
+  let holes = pass(tolerance);
+  // on a noisy scan the part-size tolerance breaks bores into scraps: a second pass sized to the
+  // noise finds them. Both are kept, since neither finds a superset of the other.
+  const noise = estimateNoise(input);
+  if (noise > 0.006) holes = merge(holes, pass(Math.min(0.12, Math.max(0.06, 8 * noise))));
+  const found = merge(sectionHoles(input), holes);
+  // look for cones at the mouths; this can also correct the size and depth of a countersunk hole
+  const mouthsOf = countersinkFinder(mesh);
+  // below 1.5 mm it is scan noise, not a drilled hole
+  const sized = merge(found.map((h) => withCountersink(h, mouthsOf(h.def))), []).filter((h) => h.diameter >= 1.5);
+  return withCounterbores(sized).sort((a, c) => c.diameter - a.diameter);
+}
+
+/** The cylinders of a segmentation that are holes. */
+function cylinderHoles(mesh: MeshData, seg: ReturnType<typeof segmentMesh>): Hole[] {
+  const P = mesh.positions, I = mesh.indices;
   const vertex = (v: number): Vec3 => [P[3 * v], P[3 * v + 1], P[3 * v + 2]];
 
   // one hole may come out as several cylinder patches: group them by radius and axis line
@@ -122,10 +140,7 @@ export function detectHoles(input: MeshData, onProgress?: ProgressFn): Hole[] {
       center: add(g.def.origin, scale(axis, (hMin + hMax) / 2)),
     });
   }
-  const found = merge(sectionHoles(input), holes);
-  // look for cones at the mouths; this can also correct the size and depth of a countersunk hole
-  const mouthsOf = countersinkFinder(mesh);
-  return withCounterbores(merge(found.map((h) => withCountersink(h, mouthsOf(h.def))), [])).sort((a, c) => c.diameter - a.diameter);
+  return holes;
 }
 
 function withCountersink(hole: Hole, mouths: Mouth[]): Hole {
