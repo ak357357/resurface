@@ -38,6 +38,8 @@ export interface BaseEntity {
   kind: EntityKind;
   name: string;
   visible: boolean;
+  /** free text for the person: what to hold, what to ignore (wear, burrs...) */
+  note?: string;
   /** CSS colour string; optional override of the default per-kind colour */
   color?: string;
   /** monotonically increasing per-entity revision (bumped by Document.update) */

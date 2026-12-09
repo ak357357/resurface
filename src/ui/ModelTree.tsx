@@ -106,7 +106,7 @@ export function ModelTree() {
                     className={`tree-row${active === e.id || (e.kind === "mesh" && !active && activeMesh === e.id) ? " active" : ""}${e.visible ? "" : " hidden-entity"}`}
                     onClick={() => app.setActiveEntity(e.id)}
                     onDoubleClick={() => setRenaming(e.id)}
-                    title={e.name}
+                    title={e.note ? `${e.name} — ${e.note}` : e.name}
                   >
                     {iconFor(e)}
                     {renaming === e.id ? (

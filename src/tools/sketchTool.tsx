@@ -21,6 +21,7 @@ import {
   validateConstraint, type Constraint, type DimensionConstraint, type Sketch, ensureOrigin, mergePoints, ORIGIN_ID,
 } from "../sketch/model";
 import { fitSections, sectionTolerance } from "../sketch/fitSections";
+import { curvatureComb } from "../sketch/comb";
 import { estimateNoise } from "../mesh/noise";
 import { roundDimensions } from "../sketch/roundDims";
 import type { BodyView } from "../viewer/views";
@@ -139,6 +140,8 @@ interface SectionState {
   fit: boolean;
   tolerance: number;
   diameters: boolean;
+  /** draw the curvature comb on the section curves */
+  comb: boolean;
   radii: boolean;
 }
 
@@ -150,12 +153,13 @@ class SectionTool extends Tool<SectionState> {
   private overlay = new Overlay(this.app);
   private meshId: string;
   private sectionMat = lineMaterial({ color: SECTION_COLOR, width: 2, depthTest: false });
+  private combMat = lineMaterial({ color: "#5bd1e8", width: 1, depthTest: false });
   private timer = 0;
   /** tolerance suggested by the noise of the scan */
   private suggested = 0.1;
 
   constructor(app: App, private multi: boolean) {
-    super(app, { source: "world:XY", offset: 0, rotation: 0, count: 5, spacing: 10, stats: null, fit: true, tolerance: 0.1, diameters: true, radii: false });
+    super(app, { source: "world:XY", offset: 0, rotation: 0, count: 5, spacing: 10, stats: null, fit: true, tolerance: 0.1, diameters: true, radii: false, comb: false });
     this.id = multi ? "multiSection" : "sketch2d";
     this.label = multi ? "Parallel Sections" : "2D Sketch — Section";
     this.okLabel = multi ? "Create sections" : "Start sketch";
@@ -201,6 +205,11 @@ class SectionTool extends Tool<SectionState> {
       for (const s of secs) points += s.points.length;
       const pairs = polylinesToPairs(sectionsTo3D(f, secs));
       if (pairs.length) this.overlay.add(fatSegments(pairs, this.sectionMat)).renderOrder = 25;
+      if (this.s.comb) {
+        const flat: number[] = [];
+        for (const c of sectionsTo3D(f, secs)) flat.push(...curvatureComb(c.points, c.closed, f.zAxis, { window: Math.max(this.s.tolerance * 20, 2), scale: (this.app.sceneSize() * 0.1) ** 2 * 0.5, step: Math.max(this.s.tolerance * 5, 0.5) }));
+        if (flat.length) this.overlay.add(fatSegments(flat, this.combMat)).renderOrder = 26;
+      }
       const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), translucentMaterial("#ffb347", frames.length > 1 ? 0.08 : 0.14));
       const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...f.xAxis), new THREE.Vector3(...f.yAxis), new THREE.Vector3(...f.zAxis));
       m.quaternion.setFromRotationMatrix(basis);
@@ -251,6 +260,10 @@ class SectionTool extends Tool<SectionState> {
             </Field>
           </Section>
         )}
+        <Section title="Curve check">
+          <Check checked={s.comb} onChange={(comb) => upd({ comb })}>Curvature comb</Check>
+          <div className="note">Equal spikes = a true arc, one radius is enough. Spikes that grow and shrink = a spline or changing radius.</div>
+        </Section>
         <Section title="Auto sketch">
           <Check checked={s.fit} onChange={(fit) => this.set({ fit })}>Lines, arcs & circles</Check>
           {s.fit && (
@@ -315,6 +328,7 @@ class SectionTool extends Tool<SectionState> {
     window.clearTimeout(this.timer);
     this.overlay.dispose();
     this.sectionMat.dispose();
+    this.combMat.dispose();
   }
 }
 

@@ -232,6 +232,10 @@ export class App {
     this.doc.transact(visible ? "Show" : "Hide", () => this.doc.update(id, { visible }));
   }
 
+  setNote(id: string, note: string): void {
+    this.doc.transact("Note", () => this.doc.update(id, { note: note.trim() || undefined }));
+  }
+
   rename(id: string, name: string): void {
     this.doc.transact("Rename", () => this.doc.update(id, { name }));
   }

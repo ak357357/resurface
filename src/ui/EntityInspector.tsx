@@ -19,6 +19,9 @@ export function EntityInspector({ entity: e }: { entity: Entity }) {
         <Field label="Name">
           <TextInput value={e.name} onChange={(v) => app.rename(e.id, v)} />
         </Field>
+        <Field label="Note">
+          <TextInput value={e.note ?? ""} onChange={(v) => app.setNote(e.id, v)} />
+        </Field>
         <div className="btn-row" style={{ marginTop: 4 }}>
           <button className="btn small" onClick={() => app.setVisible(e.id, !e.visible)}>
             {e.visible ? <EyeOff size={13} /> : <Eye size={13} />} {e.visible ? "Hide" : "Show"}

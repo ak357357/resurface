@@ -191,6 +191,10 @@ sections and material are for you to add.
 - **Hole table**: after *Detect holes*, with *Save CSV*. A Note column gives counterbores and
   countersinks.
 - **Sketch dimensions**: pick a line, click empty space and type the length; click a label to edit.
+- **Wall Thickness** (*Analyze*): colours the scan by wall thickness (a ray goes into the material from each point), with a minimum-wall check and the thinnest point. Sharp edges can read thinner than they are.
+- **Volume errors** (in Deviation): *Find extra / missing material* lists the patches that stand more than the tolerance outside or inside the CAD, with estimated volumes (area × mean deviation).
+- **GD&T** (*Measure → References*): pick two features for parallelism, perpendicularity and coaxiality; flatness and cylindricity are an upper bound from the fit residuals (2 × largest), not from a full point check.
+- **Curvature comb** (in the section tool): spikes along the section curve; equal spikes mean a true arc. Every measurement panel has *Copy report*, and every entity can carry a *Note* (shown in the model tree tooltip).
 - **Deviation**: click the scan to read the gap there, or *Show worst point*. All points count in the
   statistics; *Max distance* only turns far points grey, and their share is shown.
 - Long scan calculations can be cancelled, and **Help** in the top bar lists the usual steps.

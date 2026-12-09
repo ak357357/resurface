@@ -12,6 +12,7 @@ import { findVolumeErrors, type VolumeRegion } from "../analysis/volumeErrors";
 import type { MeshView } from "../viewer/MeshView";
 import type { BodyView } from "../viewer/views";
 import { fatSegments, lineMaterial, pointSprites } from "../viewer/draw";
+import { copyReport, reportText } from "./report";
 import { gdtChecks, type GdtFeature } from "../fit/gdt";
 import { angleBetweenLines, angleBetweenPlanes, axisOf, distancePointLine, distancePointPlane } from "../fit/reference";
 
@@ -319,6 +320,31 @@ class DeviationTool extends Tool<DeviationState> {
           <button className="btn small" onClick={() => this.showWorst()} disabled={!st}>
             Show worst point
           </button>
+          <button
+            className="btn small"
+            disabled={!st}
+            onClick={() =>
+              st &&
+              void copyReport(
+                this.app,
+                reportText(
+                  "Deviation, scan vs CAD",
+                  [
+                    ["Points compared", `${int(st.count)} / ${int(st.total)}`],
+                    ["Mean", mm(st.mean, 4)],
+                    ["RMS", mm(st.rms, 4)],
+                    ["Largest +", st.max > 0 ? mm(st.max, 4) : "none"],
+                    ["Largest -", st.min < 0 ? mm(st.min, 4) : "none"],
+                    [`Within +-${s.tolerance} mm`, percent(st.within)],
+                    [`Beyond ${s.maxDistance} mm`, percent(st.beyond)],
+                  ],
+                  s.regions?.length ? [`Extra material ${s.regions.filter((r) => r.kind === "extra").reduce((a, r) => a + r.volume, 0).toFixed(1)} mm3, missing ${s.regions.filter((r) => r.kind === "missing").reduce((a, r) => a + r.volume, 0).toFixed(1)} mm3 (estimates)`] : [],
+                ),
+              )
+            }
+          >
+            Copy report
+          </button>
           <div className="note">Click anywhere on the coloured part to read the value there.</div>
         </Section>
         <Section title="Volume errors">
@@ -499,6 +525,15 @@ class WallThicknessTool extends Tool<WallState> {
           />
           <button className="btn small" onClick={() => this.showThinnest()} disabled={s.thinnest === null}>
             Show thinnest point
+          </button>
+          <button
+            className="btn small"
+            disabled={s.thinnest === null}
+            onClick={() =>
+              void copyReport(this.app, reportText("Wall thickness", [["Minimum wall", `${s.minWall} mm`], ["Thinnest wall", `${s.thinnest?.toFixed(3)} mm`], ["Under minimum", s.below === null ? "–" : percent(s.below)]]))
+            }
+          >
+            Copy report
           </button>
           <div className="note">Click on the part to read the thickness there. It is measured straight in, against the surface normal, so sharp edges can read thinner than they are.</div>
         </Section>
@@ -714,6 +749,11 @@ class MeasureTool extends Tool<{ mode: "points" | "refs"; picks: Vec3[]; a: stri
         </Section>
         <Section title="Result">
           {s.results.length ? <Stats rows={s.results.map((r) => [r.label, r.value])} /> : <div className="note">—</div>}
+          {s.results.length > 0 && (
+            <button className="btn small" onClick={() => void copyReport(this.app, reportText("Measurement", s.results.map((r) => [r.label, String(r.value)])))}>
+              Copy report
+            </button>
+          )}
         </Section>
       </>
     );
