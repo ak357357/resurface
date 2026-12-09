@@ -40,6 +40,8 @@ export interface UiState {
   toolId: string | null;
   meshDisplay: "shaded" | "wireframe" | "scan-colors";
   showGrid: boolean;
+  /** right drag turns the view freely (like SolidWorks); off keeps Z up */
+  freeOrbit: boolean;
   /** view selector cube is open (V) */
   viewCube: boolean;
   /** split view: scan mesh (with triangle edges) left of a draggable divider, CAD bodies right */
@@ -70,6 +72,7 @@ export const initialUiState: UiState = {
   toolId: null,
   meshDisplay: "shaded",
   showGrid: true,
+  freeOrbit: true,
   viewCube: false,
   compare: false,
   compareFraction: 0.5,

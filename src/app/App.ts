@@ -79,6 +79,10 @@ export class App {
     viewer.on("resize", ({ width, height }) => setLineResolution(width, height));
     setLineResolution(viewer.size.width, viewer.size.height);
     viewer.showGrid = this.ui.get().showGrid;
+    viewer.controls.turntable = !this.ui.get().freeOrbit;
+    this.ui.subscribe(() => {
+      viewer.controls.turntable = !this.ui.get().freeOrbit;
+    });
     this.applyCompare(false);
     this.sync = new SceneSync(this);
     this.sync.syncAll();

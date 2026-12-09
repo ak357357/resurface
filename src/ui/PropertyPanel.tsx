@@ -67,7 +67,7 @@ function QuickHelp() {
       <h3 style={{ marginTop: 18 }}>Navigation</h3>
       <div className="kbd-list">
         <kbd>Right drag</kbd>
-        <span>Rotate around cursor</span>
+        <span>Rotate around cursor (free; orbit button = Z-up)</span>
         <kbd>Middle drag</kbd>
         <span>Pan (or Shift + right drag)</span>
         <kbd>Wheel</kbd>

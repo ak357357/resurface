@@ -1,7 +1,7 @@
 import { compute } from "../app/compute";
 import { useEffect, useRef, useState } from "react";
 import {
-  MousePointer2, Brush, SquareDashed, Lasso, WandSparkles, Maximize, Box, ArrowUp, ArrowRight, ArrowDown, Rotate3d,
+  MousePointer2, Brush, SquareDashed, Lasso, WandSparkles, Maximize, Box, ArrowUp, ArrowRight, ArrowDown, Rotate3d, Orbit,
   Grid3x3, Eye, LoaderCircle, Upload, Sparkles, Palette, X, SquareSplitHorizontal,
 } from "lucide-react";
 import { app } from "../app/App";
@@ -34,6 +34,7 @@ export function Viewport() {
   const toolId = useUi((s) => s.toolId);
   const meshDisplay = useUi((s) => s.meshDisplay);
   const showGrid = useUi((s) => s.showGrid);
+  const freeOrbit = useUi((s) => s.freeOrbit);
   const compare = useUi((s) => s.compare);
   const entities = useEntities();
 
@@ -138,6 +139,13 @@ export function Viewport() {
       <div className="vp-toolbar right">
         <button className="icon-btn" title="Fit all (F)" onClick={() => app.viewer?.fitAll()}>
           <Maximize size={16} />
+        </button>
+        <button
+          className={`icon-btn${freeOrbit ? " active" : ""}`}
+          title={freeOrbit ? "Free orbit: right drag turns any way (click for Z-up turntable)" : "Z-up turntable (click for free orbit)"}
+          onClick={() => app.ui.patch({ freeOrbit: !freeOrbit })}
+        >
+          <Orbit size={16} />
         </button>
         <button className="icon-btn" title="View cube (V)" onClick={() => app.ui.patch({ viewCube: !app.ui.get().viewCube })}>
           <Rotate3d size={16} />
