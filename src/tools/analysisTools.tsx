@@ -7,6 +7,7 @@ import { Tool, type ToolClass, type ToolPointerEvent } from "./Tool";
 import { Overlay } from "./overlay";
 import { Section, Field, NumberInput, Segmented, Stats, Check, Select, Slider, mm, int } from "../ui/widgets";
 import { deviationColors, robustRange, sequentialColors } from "../analysis/colormap";
+import { deviationStats, greyBeyond, percent, type DeviationStats } from "../analysis/stats";
 import type { MeshView } from "../viewer/MeshView";
 import type { BodyView } from "../viewer/views";
 import { fatSegments, lineMaterial, pointSprites } from "../viewer/draw";
@@ -57,7 +58,7 @@ interface DeviationState {
   autoRange: boolean;
   tolerance: number;
   maxDistance: number;
-  stats: { rms: number; mean: number; max: number; min: number; within: number; inside: number; count: number; total: number } | null;
+  stats: DeviationStats | null;
   running: boolean;
 }
 
@@ -107,7 +108,7 @@ class DeviationTool extends Tool<DeviationState> {
         const jobs: Promise<Float32Array>[] = [];
         for (let i = 0; i < parts; i++) {
           const start = i * step, end = Math.min(nv, start + step);
-          jobs.push(compute.run<Float32Array>("deviation", { points: mesh.positions, start, end, target: cad, maxDistance: this.s.maxDistance, closed }));
+          jobs.push(compute.run<Float32Array>("deviation", { points: mesh.positions, start, end, target: cad, maxDistance: Infinity, closed }));
         }
         const res = await this.app.busy("Computing deviation", () => Promise.all(jobs));
         if (!res) return;
@@ -124,8 +125,8 @@ class DeviationTool extends Tool<DeviationState> {
         const q = rt.spatial;
         for (let i = 0; i < n; i++) {
           const p: Vec3 = [cad.positions[3 * i], cad.positions[3 * i + 1], cad.positions[3 * i + 2]];
-          const hit = q.closestPoint(p, this.s.maxDistance);
-          if (!hit || hit.distance > this.s.maxDistance) {
+          const hit = q.closestPoint(p, Infinity);
+          if (!hit) {
             values[i] = NaN;
             continue;
           }
@@ -139,7 +140,7 @@ class DeviationTool extends Tool<DeviationState> {
       this.points = this.s.target === "scan" ? mesh.positions : cad.positions;
       this.marks.clear();
       this.computeStats();
-      if (this.s.autoRange) this.set({ range: Math.max(this.s.tolerance * 2, Number(robustRange(values, 0.99).toPrecision(2))) });
+      if (this.s.autoRange) this.set({ range: Math.max(this.s.tolerance * 2, Number(robustRange(greyBeyond(values, this.s.maxDistance), 0.99).toPrecision(2))) });
       this.applyColors();
     } finally {
       this.set({ running: false });
@@ -193,27 +194,14 @@ class DeviationTool extends Tool<DeviationState> {
   }
 
   private computeStats() {
-    const v = this.values!;
-    let n = 0, sum = 0, sq = 0, max = -Infinity, min = Infinity, within = 0, inside = 0;
-    for (let i = 0; i < v.length; i++) {
-      const x = v[i];
-      if (!Number.isFinite(x)) continue;
-      n++;
-      sum += x;
-      sq += x * x;
-      if (x > max) max = x;
-      if (x < min) min = x;
-      if (Math.abs(x) <= this.s.tolerance) within++;
-      if (x < -this.s.tolerance) inside++;
-    }
-    this.set({ stats: n ? { rms: Math.sqrt(sq / n), mean: sum / n, max, min, within: within / n, inside, count: n, total: v.length } : null });
+    this.set({ stats: deviationStats(this.values!, this.s.tolerance, this.s.maxDistance) });
   }
 
   private applyColors() {
     const v = this.values;
     if (!v) return;
     const s = this.s;
-    const colors = deviationColors(v, s.range, s.tolerance);
+    const colors = deviationColors(greyBeyond(v, s.maxDistance), s.range, s.tolerance);
     if (s.target === "scan") {
       this.app.sync?.view<MeshView>(this.meshId)?.updateMapColors(colors);
     } else {
@@ -238,7 +226,7 @@ class DeviationTool extends Tool<DeviationState> {
         min: -s.range,
         max: s.range,
         tolerance: s.tolerance,
-        stats: st ? [`RMS ${st.rms.toFixed(3)} mm`, `In tolerance ${(st.within * 100).toFixed(1)}%`] : undefined,
+        stats: st ? [`RMS ${st.rms.toFixed(3)} mm`, `In tolerance ${percent(st.within)}`, `Beyond max distance ${percent(st.beyond)}`] : undefined,
       },
     });
   }
@@ -263,9 +251,9 @@ class DeviationTool extends Tool<DeviationState> {
             <Segmented value={s.target} options={[{ value: "scan", label: "Scan" }, { value: "cad", label: "CAD" }]} onChange={(target) => { this.set({ target }); void this.run(); }} />
           </Field>
           <Field label="Max distance">
-            <NumberInput value={s.maxDistance} unit="mm" min={0.01} onChange={(maxDistance) => { this.set({ maxDistance }); void this.run(); }} />
+            <NumberInput value={s.maxDistance} unit="mm" min={0.01} onChange={(maxDistance) => { this.set({ maxDistance }); if (this.values) { this.computeStats(); this.applyColors(); } }} />
           </Field>
-          <div className="note">Points farther than this (unmodelled areas) are shown grey.</div>
+          <div className="note">Points farther than this are shown grey. They are still counted as out of tolerance.</div>
         </Section>
         <Section title="Colour scale">
           <Field label="Tolerance ±">
@@ -290,7 +278,8 @@ class DeviationTool extends Tool<DeviationState> {
                 ["RMS", mm(st.rms, 4), st.rms <= s.tolerance ? "good" : "warn"],
                 ["Largest +", st.max > 0 ? mm(st.max, 4) : "none"],
                 ["Largest −", st.min < 0 ? mm(st.min, 4) : "none"],
-                ["Within ±tol", `${(st.within * 100).toFixed(1)} %`],
+                ["Within ±tol", percent(st.within)],
+                ["Beyond max distance", percent(st.beyond), st.beyond > 0 ? "bad" : "good"],
                 [
                   s.target === "scan" ? "Scan inside CAD" : "CAD inside scan",
                   st.inside ? `${int(st.inside)} pts` : "none",
