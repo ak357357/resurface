@@ -295,5 +295,27 @@ export function planFeatures(input: MeshData, axis?: Vec3, detail = false): Feat
   return { frame, levels, holes, meshVolume: Math.abs(vol / 6), stacked: faceHeights.length > 16 };
 }
 
+/**
+ * Share of the volume a plan gets wrong, judged from the cross-section area at evenly spaced
+ * heights against the area of the level that stands there.
+ */
+export function levelError(mesh: MeshData, plan: FeaturePlan): number {
+  const area = (pts: Vec2[]) => Math.abs(pts.reduce((s, p, i) => s + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0) / 2);
+  const material = (loops: Chain[], depths: number[]) => loops.reduce((s, l, i) => s + (depths[i] % 2 ? -1 : 1) * area(l.points), 0);
+  const { xAxis, yAxis, zAxis } = plan.frame;
+  const from = plan.levels[0].from, to = plan.levels[plan.levels.length - 1].to, n = 120;
+  let wrong = 0, all = 0;
+  for (let k = 0; k < n; k++) {
+    const h = from + ((k + 0.5) / n) * (to - from);
+    const origin = scale(zAxis, h);
+    const loops = sectionMesh(mesh, { kind: "plane", origin, normal: zAxis }).map((pl) => ({ points: pl.points.map((p): Vec2 => [dot(sub(p, origin), xAxis), dot(sub(p, origin), yAxis)]), closed: pl.closed }));
+    const here = material(loops, loops.map((l, i) => loops.filter((o, j) => j !== i && inside(l.points[0], o.points)).length));
+    const level = plan.levels.find((l) => h >= l.from && h <= l.to);
+    wrong += Math.abs(here - (level ? material(level.loops, level.depths) : 0));
+    all += here;
+  }
+  return all > 0 ? wrong / all : 0;
+}
+
 /** The sketch frame of the plan, moved to height h. */
 export const frameAt = (plan: FeaturePlan, h: number): Frame => ({ ...plan.frame, origin: add(plan.frame.origin, scale(plan.frame.zAxis, h)) });

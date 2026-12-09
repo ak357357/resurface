@@ -12,7 +12,7 @@ import { mergeSketch } from "../sketch/merge";
 import { addArc, addCircle, addLine, addPoint, createSketch, ensureOrigin, findNearest, type Sketch } from "../sketch/model";
 import { extractProfiles } from "../sketch/profiles";
 import { simplifyPolyline } from "../sketch/simplify";
-import { faces, frameAt, planFeatures, type FeaturePlan, type PlanHole } from "./featurePlan";
+import { faces, frameAt, levelError, planFeatures, type FeaturePlan, type PlanHole } from "./featurePlan";
 import { cleanMesh, defaultTolerance } from "./index";
 import { draftDeg, holeGroups, holeSketch, levelSketch, planSpacing } from "./treeSketch";
 
@@ -581,7 +581,13 @@ export function planPart(input: MeshData): PartPlan {
   const { mesh } = cleanMesh(input, tolerance * 0.1);
   let { center, score } = findAxis(mesh, plan);
   const extrude = (): PartPlan => {
-    const detailed = planFeatures(input, plan.frame.zAxis, true);
+    let detailed = planFeatures(input, plan.frame.zAxis, true);
+    // Thin steps that follow a fillet or a small draft only clutter the tree: when one level between
+    // flat faces holds nearly the same volume, use that and leave the fillet to the user.
+    const plain = planFeatures(input, plan.frame.zAxis);
+    if (detailed.levels.length > plain.levels.length) {
+      if (levelError(mesh, plain) - levelError(mesh, detailed) < 0.01) detailed = plain;
+    }
     return { type: "extrude", teeth: 0, steps: extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), meshVolume: plan.meshVolume };
   };
   // many stacked faces with much that does not turn about one axis: a crankshaft, built level by level

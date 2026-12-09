@@ -84,7 +84,8 @@ export async function autoTreeCommand(app: App): Promise<void> {
       const k = await app.getKernel();
       const volume = (await k.info(await app.features.ensureShape(bodyId))).volume ?? 0;
       const diff = (Math.abs(volume - plan.meshVolume) / plan.meshVolume) * 100;
-      app.toast(diff < 2 ? "success" : "info", `${summary} Volume differs from the scan by ${diff.toFixed(1)}%. Check with Deviation.`);
+      const advice = diff < 8 ? "Check with Deviation." : "This is a rough tree: check with Deviation, and model the odd faces by hand or use Autosurface.";
+      app.toast(diff < 2 ? "success" : "info", `${summary} Volume differs from the scan by ${diff.toFixed(1)}%. ${advice}`);
     } catch (e) {
       app.toast("error", `${summary} The final body failed to build: ${e instanceof Error ? e.message : e}`);
     }

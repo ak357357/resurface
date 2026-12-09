@@ -198,7 +198,8 @@ sections and material are for you to add.
 
 1. It decides how the part was made: **revolve**, **extrude** or **mixed**.
 2. Turned bodies become one revolve about a center axis. Other parts become level extrudes;
-   where the cross-section changes with height, the level is split into thinner ones.
+   where the cross-section changes with height, the level is split into thinner ones. Small fillets
+   and drafts that hardly change the volume are left out (add them with a fillet afterwards).
 3. Repeating teeth and equally spaced equal holes become one cut with a **circular pattern**.
 4. Other holes, key slots and pockets are added as cuts. Each step gets its reference plane.
 5. Each extruded boss merges into the body as one feature; there are no separate combine steps.
