@@ -10,9 +10,11 @@ import { executeCommand, importFiles, loadSample } from "../tools/registry";
 import { desktop, toFile } from "../app/desktop";
 import type { SampleId } from "../samples/samples";
 import { RecoverDialog } from "./RecoverDialog";
+import { HelpDialog } from "./HelpDialog";
 
 export function AppShell() {
   const [about, setAbout] = useState(false);
+  const [help, setHelp] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -93,7 +95,7 @@ export function AppShell() {
 
   return (
     <div className="shell">
-      <TopBar onAbout={() => setAbout(true)} />
+      <TopBar onAbout={() => setAbout(true)} onHelp={() => setHelp(true)} />
       <Ribbon />
       <ModelTree />
       <Viewport />
@@ -101,6 +103,7 @@ export function AppShell() {
       <StatusBar />
       <Toasts />
       <RecoverDialog />
+      {help && <HelpDialog onClose={() => setHelp(false)} />}
       {about && (
         <div className="modal-backdrop" onClick={() => setAbout(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

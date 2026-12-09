@@ -36,7 +36,11 @@ export async function importFiles(app: App, files?: File[]): Promise<void> {
         const tris = res.mesh.indices.length / 3;
         if (!tris) throw new Error(`${file.name} contains no triangles`);
         app.addMesh(baseName(file.name), res.mesh, file.name);
-        app.toast("success", `Imported ${file.name}: ${tris.toLocaleString()} triangles in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+        const { meshSize, sizeText } = await import("./scaleTool");
+        const size = meshSize(res.mesh);
+        app.toast("success", `Imported ${file.name}: ${sizeText(size)}, ${tris.toLocaleString()} triangles in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+        const largest = Math.max(...size);
+        if (largest < 10 || largest > 5000) app.toast("info", `The part is only ${sizeText(size)}. If that is wrong, use Mesh → Units.`.replace("only ", largest > 5000 ? "" : "only "), 10000);
       } else {
         app.doc.add<PointsEntity>({ id: newId("p"), kind: "points", name: app.doc.uniqueName(baseName(file.name)), visible: true, points: res.points, source: file.name });
         app.toast("info", `Imported point cloud with ${(res.points.positions.length / 3).toLocaleString()} points (no triangles).`);
@@ -98,6 +102,8 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "import":
         return await importFiles(app);
       // ---------------------------------------------------------------- mesh
+      case "units":
+        return (await import("./scaleTool")).startScaleTool(app);
       case "reduce":
       case "smooth":
       case "fillHoles":
@@ -119,17 +125,17 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       }
       // ----------------------------------------------------------- reference
       case "detectHoles":
-        return (await import("./reverseCommands")).detectHolesCommand(app);
+        return await (await import("./reverseCommands")).detectHolesCommand(app);
       case "autoHelix":
-        return (await import("./reverseCommands")).autoHelixCommand(app);
+        return await (await import("./reverseCommands")).autoHelixCommand(app);
       case "extrudeWizard":
       case "revolveWizard":
       case "filletWizard":
-        return (await import("./wizardTools")).startWizard(app, id);
+        return await (await import("./wizardTools")).startWizard(app, id);
       case "autoTree":
-        return (await import("./autoTree")).autoTreeCommand(app);
+        return await (await import("./autoTree")).autoTreeCommand(app);
       case "turnedProfile":
-        return (await import("./reverseCommands")).turnedProfileCommand(app);
+        return await (await import("./reverseCommands")).turnedProfileCommand(app);
       case "fitPlane":
       case "fitCylinder":
       case "fitCone":

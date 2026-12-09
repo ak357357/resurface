@@ -4,7 +4,7 @@ import { app } from "../app/App";
 import { useHistory } from "./hooks";
 import { executeCommand, importFiles, loadSample, SAMPLES } from "../tools/registry";
 
-export function TopBar({ onAbout }: { onAbout: () => void }) {
+export function TopBar({ onAbout, onHelp }: { onAbout: () => void; onHelp: () => void }) {
   const { canUndo, canRedo } = useHistory();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -73,6 +73,9 @@ export function TopBar({ onAbout }: { onAbout: () => void }) {
         <Redo2 size={16} />
       </button>
       <div className="spacer" />
+      <button className="menu-btn" onClick={onHelp} title="How to use, in Tanglish">
+        Help
+      </button>
     </div>
   );
 }

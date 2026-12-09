@@ -130,8 +130,11 @@ export class App {
     try {
       return await fn();
     } catch (err) {
-      console.error(err);
-      this.toast("error", err instanceof Error ? err.message : String(err));
+      if (err instanceof Error && err.message === "Cancelled") this.toast("info", "Cancelled");
+      else {
+        console.error(err);
+        this.toast("error", err instanceof Error ? err.message : String(err));
+      }
       return undefined;
     } finally {
       this.ui.patch({ busy: null });

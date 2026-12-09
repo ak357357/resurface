@@ -74,6 +74,21 @@ class ComputePool {
     }
   }
 
+  /** True while a job is running or waiting. */
+  get active(): boolean {
+    return this.pending.size > 0 || this.queue.length > 0;
+  }
+
+  /** Stop every job: busy workers are thrown away (new ones start on demand). */
+  cancel(): void {
+    const stopped = [...this.queue.map((q) => q.pending), ...this.pending.values()];
+    this.queue = [];
+    this.pending.clear();
+    for (const s of this.workers.filter((s) => s.busy)) s.w.terminate();
+    this.workers = this.workers.filter((s) => !s.busy);
+    for (const p of stopped) p.reject(new Error("Cancelled"));
+  }
+
   run<T>(job: string, args: unknown, opts: { onProgress?: ProgressFn; transfer?: Transferable[] } = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.queue.push({

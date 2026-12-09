@@ -40,6 +40,7 @@ export const RIBBON_TABS: { id: string; label: string }[] = [
 export const COMMANDS: CommandDef[] = [
   // Mesh
   { id: "import", label: "Import", icon: Upload, tab: "mesh", group: "File", tooltip: "Import STL, OBJ, PLY or PTX scan data" },
+  { id: "units", label: "Units", icon: Ruler, tab: "mesh", group: "Optimize", tooltip: "Fix the size of a scan saved in inches, cm or metres", requires: ["mesh"] },
   { id: "reduce", label: "Reduce", icon: Shrink, tab: "mesh", group: "Optimize", tooltip: "Reduce the triangle count (quadric decimation)", requires: ["mesh"] },
   { id: "smooth", label: "Smooth", icon: Waves, tab: "mesh", group: "Optimize", tooltip: "Smooth noise (Taubin) — whole mesh or selection", requires: ["mesh"] },
   { id: "autoRepair", label: "Auto Repair", icon: WandSparkles, tab: "mesh", group: "Repair", tooltip: "Weld cracks, fix normals and close all holes in one click", requires: ["mesh"] },

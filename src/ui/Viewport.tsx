@@ -1,3 +1,4 @@
+import { compute } from "../app/compute";
 import { useEffect, useRef, useState } from "react";
 import {
   MousePointer2, Brush, SquareDashed, Lasso, WandSparkles, Maximize, Box, ArrowUp, ArrowRight, ArrowDown,
@@ -242,9 +243,24 @@ export function Viewport() {
             <div className={`progress${busy.progress === undefined ? " indeterminate" : ""}`}>
               <div style={{ width: `${Math.round((busy.progress ?? 0) * 100)}%` }} />
             </div>
+            <CancelJobs />
           </div>
         </div>
       )}
     </div>
   );
+}
+
+/** Offered while background analysis runs; CAD kernel steps cannot be interrupted. */
+function CancelJobs() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const timer = setInterval(() => setOn(compute.active), 300);
+    return () => clearInterval(timer);
+  }, []);
+  return on ? (
+    <button className="btn small" style={{ marginTop: 10 }} onClick={() => compute.cancel()}>
+      Cancel
+    </button>
+  ) : null;
 }

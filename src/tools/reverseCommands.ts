@@ -42,7 +42,8 @@ export async function detectHolesCommand(app: App): Promise<void> {
         app.doc.add<SketchEntity>({ id: newId("s"), kind: "sketch", name, visible: true, frame, sketch, sections: [] });
       }
     });
-    app.toast("success", `${holes.length} holes and ${circles.length} bolt circles found. See the model tree.`);
+    (await import("./holeTable")).showHoleTable(app, holes, circles);
+    app.toast("success", `${holes.length} holes and ${circles.length} bolt circles found`);
   });
 }
 

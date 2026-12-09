@@ -1,0 +1,36 @@
+/** Short how-to in Tanglish (Tamil in English letters). */
+const STEPS: [string, string][] = [
+  ["1. Scan import", "Mesh → Import (STL / OBJ / PLY). Size thappa irundha Mesh → Units-la inch / m select pannunga."],
+  ["2. Clean pannunga", "Mesh → Auto Repair. Romba periya file-na Reduce."],
+  ["3. Nera nikka vainga", "Align → Auto Align. Thappa ninna Ctrl+Z, appuram Object Align."],
+  ["4. Size theriyanum-na", "Reference → Holes: hole Ø, depth, position table (Excel CSV). Analyze → Measure: rendu point naduvula alavu."],
+  ["5. Sketch + dimension", "Sketch → 2D Sketch: cut panna odane line / circle varum. Dimension tool-la line-a click panni, veliya click pannunga."],
+  ["6. 3D model", "Machined part: Model → Auto Tree. Illana Extrude / Revolve / Fillet Wizard: face-a click pannunga. Curved part: Freeform → Autosurface."],
+  ["7. Sariya irukka?", "Analyze → Deviation. Color mela click pannina andha idathoda error theriyum."],
+  ["8. Veliya edunga", "Export → STEP (SolidWorks), DXF, Drawing DXF (dimension-oda). Visible-a irukkuradhu mattum pogum."],
+];
+
+export function HelpDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal help" onClick={(e) => e.stopPropagation()}>
+        <h2>Epdi use panradhu</h2>
+        <div className="modal-body">
+          {STEPS.map(([title, text]) => (
+            <p key={title}>
+              <b>{title}</b>
+              <br />
+              {text}
+            </p>
+          ))}
+          <p>Mouse: right drag = thiruppa, middle drag = nagartha, wheel = zoom, F = full view.</p>
+        </div>
+        <div className="modal-actions">
+          <button className="btn primary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

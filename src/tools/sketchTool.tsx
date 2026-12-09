@@ -28,6 +28,7 @@ import { solveSketch } from "../sketch/solver";
 import { Tool, type ToolPointerEvent } from "./Tool";
 import { lazy } from "../app/lazy";
 import { Overlay } from "./overlay";
+import type { Label } from "../viewer/Viewer";
 import { Section, Field, Select, NumberInput, Slider, Check, Stats, int } from "../ui/widgets";
 import { fatSegments, lineMaterial, pointSprites, polylinesToPairs, sampleSegment2D, translucentMaterial } from "../viewer/draw";
 import { meshOffsetRange, offsetFrame, planeSourceOptions, resolvePlaneSource } from "./planes";
@@ -351,7 +352,7 @@ const MODES: { mode: DrawMode; label: string; icon: typeof Slash; tip: string }[
   { mode: "convert", label: "Convert", icon: Copy, tip: "Convert Entities: click a body edge to project it onto the sketch" },
   { mode: "trim", label: "Trim", icon: Scissors, tip: "Click the part of an entity to remove" },
   { mode: "fillet", label: "Fillet", icon: Squircle, tip: "Click a corner shared by two lines" },
-  { mode: "dimension", label: "Dimension", icon: Ruler, tip: "Dimension (D): circle/arc = size, a line twice = length, two items = distance or angle" },
+  { mode: "dimension", label: "Dimension", icon: Ruler, tip: "Dimension (D): click a circle/arc, or a line and then empty space (length), or two items (distance/angle). Type the value, Enter." },
 ];
 
 const CONSTRAINT_BUTTONS: { type: Constraint["type"]; label: string; tip: string }[] = [
@@ -406,6 +407,8 @@ class SketchEditTool extends Tool<SketchEditState> {
   private altDown = false;
   /** the sketch as it was when the editor opened, for Cancel */
   private original: Sketch;
+  /** the open dimension value box */
+  private editor: Label | null = null;
 
   constructor(app: App, private sketchId: string) {
     super(app, {
@@ -783,6 +786,9 @@ class SketchEditTool extends Tool<SketchEditState> {
       case "dimension": {
         const hit = findNearest(this.sketch, p, this.pxSize(p) * 8);
         if (!hit) {
+          // SolidWorks style: a picked line is dimensioned where you click next
+          const [only] = this.s.selection;
+          if (this.s.selection.length === 1 && getEntity(this.sketch, only)?.type === "line") this.tryDimension([only, only], false);
           this.set({ selection: [] });
           this.redraw();
           return true;
@@ -1043,10 +1049,13 @@ class SketchEditTool extends Tool<SketchEditState> {
       this.set({ selection: [] });
       return;
     }
+    let added = "";
     this.edit("Dimension", (sk) => {
-      addConstraint(sk, input!);
+      added = addConstraint(sk, input!);
     });
     this.set({ selection: [] });
+    // after this click has finished, so the box keeps the keyboard
+    if (added) setTimeout(() => this.editDimension(added), 0);
   }
 
   private deleteSelection() {
@@ -1082,6 +1091,46 @@ class SketchEditTool extends Tool<SketchEditState> {
       const c = s.constraints.find((k) => k.id === id);
       if (c && isDimension(c)) c.value = c.type === "angle" ? (value * Math.PI) / 180 : value;
     });
+  }
+
+  /** Value box on top of a dimension: type and press Enter. */
+  editDimension(id: string) {
+    this.closeEditor();
+    const c = this.sketch.constraints.find((k) => k.id === id);
+    if (!c || !isDimension(c)) return;
+    const anchor = this.dimensionAnchor(c);
+    const label = anchor && this.app.viewer?.addLabel(`<input class="dim-input" inputmode="decimal" aria-label="Dimension value">`, frameToWorld(this.frame, anchor), "viewer-label dim editing");
+    if (!label) return;
+    this.editor = label;
+    const input = label.el.querySelector("input")!;
+    const shown = (c.type === "angle" ? (c.value * 180) / Math.PI : c.value).toFixed(3);
+    input.value = shown;
+    const apply = () => {
+      if (this.editor !== label) return;
+      const value = Number(input.value.replace(",", "."));
+      this.closeEditor();
+      if (input.value !== shown && Number.isFinite(value) && value > 0) this.setDimensionValue(id, value);
+    };
+    label.el.onpointerdown = (e) => e.stopPropagation();
+    input.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") apply();
+      else if (e.key === "Escape") this.closeEditor();
+    };
+    input.onblur = apply;
+    // the label is placed on the next frame; an unplaced input cannot take focus
+    requestAnimationFrame(() => {
+      input.focus();
+      input.select();
+    });
+  }
+
+  private closeEditor() {
+    const label = this.editor;
+    if (!label) return;
+    this.editor = null;
+    this.app.viewer?.removeLabel(label);
+    this.app.viewer?.requestRender();
   }
 
   roundAll() {
@@ -1158,9 +1207,11 @@ class SketchEditTool extends Tool<SketchEditState> {
       const txt = c.type === "angle" ? `${((c.value * 180) / Math.PI).toFixed(2)}°` : `${c.type === "diameter" ? "Ø" : c.type === "radius" ? "R" : ""}${c.value.toFixed(3)}`;
       const label = this.overlay.label(txt, frameToWorld(f, anchor), `viewer-label dim${sel.has(c.id) ? " warn" : ""}`);
       if (label) {
+        label.el.title = "Click to change the value";
         label.el.onclick = () => {
           this.set({ selection: [c.id] });
           this.redraw();
+          this.editDimension(c.id);
         };
       }
     }
@@ -1382,6 +1433,7 @@ class SketchEditTool extends Tool<SketchEditState> {
   }
 
   deactivate() {
+    this.closeEditor();
     for (const m of this.app.doc.ofKind("mesh")) {
       const v = this.app.sync?.view<import("../viewer/MeshView").MeshView>(m.id);
       if (v) {

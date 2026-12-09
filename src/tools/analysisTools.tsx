@@ -69,6 +69,9 @@ class DeviationTool extends Tool<DeviationState> {
   private meshId: string;
   private values: Float32Array | null = null;
   private bodyColored: string[] = [];
+  private marks = new Overlay(this.app);
+  /** vertices that `values` belong to */
+  private points: Float32Array | null = null;
 
   constructor(app: App) {
     const size = app.sceneSize();
@@ -133,12 +136,45 @@ class DeviationTool extends Tool<DeviationState> {
         }
       }
       this.values = values;
+      this.points = this.s.target === "scan" ? mesh.positions : cad.positions;
+      this.marks.clear();
       this.computeStats();
       if (this.s.autoRange) this.set({ range: Math.max(this.s.tolerance * 2, Number(robustRange(values, 0.99).toPrecision(2))) });
       this.applyColors();
     } finally {
       this.set({ running: false });
     }
+  }
+
+  /** Click on the colour map to read the deviation there. */
+  onPointerDown(e: ToolPointerEvent): boolean {
+    if (e.button !== 0 || !this.values || !this.points) return false;
+    const hit = e.pick();
+    if (!hit) return false;
+    const P = this.points;
+    let best = -1, near = Infinity;
+    for (let i = 0; i < P.length; i += 3) {
+      const d = (P[i] - hit.point[0]) ** 2 + (P[i + 1] - hit.point[1]) ** 2 + (P[i + 2] - hit.point[2]) ** 2;
+      if (d < near) [near, best] = [d, i / 3];
+    }
+    if (best >= 0) this.mark(best, "");
+    return true;
+  }
+
+  private mark(vertex: number, prefix: string) {
+    const P = this.points!, v = this.values![vertex];
+    const at: Vec3 = [P[3 * vertex], P[3 * vertex + 1], P[3 * vertex + 2]];
+    this.marks.clear();
+    this.marks.add(pointSprites(new Float32Array(at), "#ffffff", 10));
+    this.marks.label(`${prefix}${Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(3)} mm` : "not modelled here"}`, at);
+  }
+
+  private showWorst() {
+    const v = this.values;
+    if (!v) return;
+    let worst = -1;
+    for (let i = 0; i < v.length; i++) if (Number.isFinite(v[i]) && (worst < 0 || Math.abs(v[i]) > Math.abs(v[worst]))) worst = i;
+    if (worst >= 0) this.mark(worst, "Worst ");
   }
 
   /** True when every visible body is a closed solid (enables the ray-parity sign). */
@@ -265,12 +301,17 @@ class DeviationTool extends Tool<DeviationState> {
           ) : (
             <div className="note">{s.running ? "Computing…" : "No data"}</div>
           )}
+          <button className="btn small" onClick={() => this.showWorst()} disabled={!st}>
+            Show worst point
+          </button>
+          <div className="note">Click anywhere on the coloured part to read the value there.</div>
         </Section>
       </>
     );
   }
 
   deactivate() {
+    this.marks.dispose();
     this.clearColors();
     this.app.ui.patch({ legend: null });
   }
