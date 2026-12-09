@@ -96,7 +96,7 @@ export async function executeCommand(app: App, id: string): Promise<void> {
   try {
     switch (id) {
       case "import":
-        return importFiles(app);
+        return await importFiles(app);
       // ---------------------------------------------------------------- mesh
       case "reduce":
       case "smooth":
@@ -104,7 +104,7 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "clean":
       case "clip": {
         const m = await import("./meshTools");
-        return m.startMeshTool(app, id);
+        return await m.startMeshTool(app, id);
       }
       case "autoRepair":
       case "deleteSel":
@@ -115,7 +115,7 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "invertSel":
       case "connectedSel": {
         const m = await import("./meshCommands");
-        return m.runMeshCommand(app, id);
+        return await m.runMeshCommand(app, id);
       }
       // ----------------------------------------------------------- reference
       case "detectHoles":
@@ -136,41 +136,41 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "fitSphere":
       case "fitAuto": {
         const m = await import("./referenceCommands");
-        return m.fitFromSelection(app, id);
+        return await m.fitFromSelection(app, id);
       }
       case "refLine":
       case "refPoint":
       case "refPlane":
       case "symmetry": {
         const m = await import("./referenceTools");
-        return m.startReferenceTool(app, id);
+        return await m.startReferenceTool(app, id);
       }
       // --------------------------------------------------------------- align
       case "autoAlign": {
         const m = await import("./reverseCommands");
-        return m.autoAlignCommand(app);
+        return await m.autoAlignCommand(app);
       }
       case "objectAlign":
       case "transform":
       case "nPointAlign":
       case "fineAlign": {
         const m = await import("./alignTools");
-        return m.startAlignTool(app, id);
+        return await m.startAlignTool(app, id);
       }
       // -------------------------------------------------------------- sketch
       case "sketch2d":
       case "multiSection": {
         const m = await import("./sketchTool");
-        return m.startSectionTool(app, id === "multiSection");
+        return await m.startSectionTool(app, id === "multiSection");
       }
       case "sketch3d": {
         const m = await import("./sketch3dTool");
-        return m.startSketch3D(app);
+        return await m.startSketch3D(app);
       }
       // --------------------------------------------------------------- model
       case "autoConvert": {
         const m = await import("./autoConvertTool");
-        return m.startAutoConvert(app);
+        return await m.startAutoConvert(app);
       }
       case "extrude":
       case "revolve":
@@ -188,23 +188,23 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "linearPattern":
       case "circularPattern": {
         const m = await import("./modelTools");
-        return m.startModelTool(app, id);
+        return await m.startModelTool(app, id);
       }
       case "fitSurface": {
         const m = await import("./fitSurfaceTool");
-        return m.startFitSurface(app);
+        return await m.startFitSurface(app);
       }
       case "quadSurface":
       case "autoSurface": {
         const m = await import("./freeformTools");
-        return m.startFreeformTool(app, id);
+        return await m.startFreeformTool(app, id);
       }
       // ------------------------------------------------------------- analyze
       case "deviation":
       case "curvatureMap":
       case "measure": {
         const m = await import("./analysisTools");
-        return m.startAnalysisTool(app, id);
+        return await m.startAnalysisTool(app, id);
       }
       // -------------------------------------------------------------- export
       case "exportStep":
@@ -214,12 +214,12 @@ export async function executeCommand(app: App, id: string): Promise<void> {
       case "exportStlCad":
       case "exportStlMesh": {
         const m = await import("./exportCommands");
-        return m.runExport(app, id);
+        return await m.runExport(app, id);
       }
       case "saveProject":
       case "openProject": {
         const m = await import("./project");
-        return id === "saveProject" ? m.saveProject(app) : m.openProject(app);
+        return await (id === "saveProject" ? m.saveProject(app) : m.openProject(app));
       }
       default:
         app.toast("info", `"${id}" is not available yet.`);

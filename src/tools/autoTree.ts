@@ -33,7 +33,7 @@ export async function autoTreeCommand(app: App): Promise<void> {
         planes.push(key);
         const off = dot(sub(center, frame.origin), n);
         const origin = sub(center, scale(n, off));
-        app.doc.add<PrimitiveEntity>({ id: newId("r"), kind: "primitive", name: label(`Plane ${planes.length}`), visible: true, def: { kind: "plane", origin, normal: n }, meshId: mesh.id, displaySize: span * 0.6, step });
+        app.doc.add<PrimitiveEntity>({ id: newId("r"), kind: "primitive", name: label(`Plane ${planes.length}`), visible: false, def: { kind: "plane", origin, normal: n }, meshId: mesh.id, displaySize: span * 0.6, step });
       };
       const body = (text: string, feature: FeatureDef, consumes?: string[]) => {
         for (const id of consumes ?? []) app.doc.update(id, { visible: false });

@@ -46,6 +46,7 @@ export class App {
     this.autosave = new Autosave(this, browserStore());
     this.doc.on("changed", ({ ids }) => {
       this.tool?.onDocumentChanged(ids);
+      if (this.ui.get().status === initialUiState.status && this.doc.all().length) this.setStatus("Ready");
       const ui = this.ui.get();
       if (ui.activeEntityId && !this.doc.has(ui.activeEntityId)) this.ui.patch({ activeEntityId: null });
       if (ui.activeMeshId && !this.doc.has(ui.activeMeshId)) this.ui.patch({ activeMeshId: null, selectedTriangles: 0 });
@@ -326,6 +327,12 @@ export class App {
       this.toast("error", err instanceof Error ? err.message : String(err));
       this.endTool(false);
     }
+  }
+
+  /** The Cancel button: discard what the tool did, then close it. */
+  async cancelTool(): Promise<void> {
+    if (this.tool?.revert() === false) return;
+    await this.endTool(false);
   }
 
   /** Close the active tool; `commit` runs its commit() first. */

@@ -77,6 +77,10 @@ export abstract class Tool<S extends object = Record<string, never>> {
   async commit(): Promise<boolean | void> {}
   /** Cancel button / Escape */
   cancel(): void {}
+  /** Cancel button only: undo what the tool has already applied. Return false to stay in the tool. */
+  revert(): boolean {
+    return true;
+  }
 
   /** text for the OK button; null hides it */
   okLabel: string | null = "OK";

@@ -7,6 +7,17 @@ import { parsePLY } from "./ply";
 import { parsePTX } from "./ptx";
 import { parseSTL } from "./stl";
 
+/** A text file that is not an ASCII STL still "parses" as a few binary triangles of nonsense. */
+function checkStl(data: ArrayBuffer, mesh: MeshData): MeshData {
+  const head = new Uint8Array(data, 0, Math.min(data.byteLength, 84));
+  const text = head.every((c) => c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127));
+  const sized = data.byteLength >= 84 && data.byteLength === 84 + 50 * new DataView(data).getUint32(80, true);
+  const ascii = /^\s*(solid|facet)/i.test(String.fromCharCode(...head));
+  if ((text && !sized && !ascii) || mesh.positions.some((v) => !(Math.abs(v) < 1e7)))
+    throw new Error("This is not a valid STL file (it may be damaged or renamed)");
+  return mesh;
+}
+
 export type MeshImportResult = { kind: "mesh"; mesh: MeshData } | { kind: "points"; points: PointCloudData };
 
 /** Lower-case file extensions (with dot) understood by {@link importMeshFile}. */
@@ -29,7 +40,7 @@ export function importMeshFile(fileName: string, data: ArrayBuffer, onProgress?:
   const ext = fileExtension(fileName);
   switch (ext) {
     case ".stl":
-      return { kind: "mesh", mesh: parseSTL(data, onProgress) };
+      return { kind: "mesh", mesh: checkStl(data, parseSTL(data, onProgress)) };
     case ".obj":
       return objToImportResult(parseOBJ(data, onProgress));
     case ".ply":

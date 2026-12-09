@@ -29,7 +29,7 @@ export function PropertyPanel() {
               <CheckIcon size={15} /> {tool.okLabel}
             </button>
           )}
-          <button className="btn" style={{ flex: tool.okLabel ? undefined : 1 }} onClick={() => void app.endTool(false)}>
+          <button className="btn" style={{ flex: tool.okLabel ? undefined : 1 }} onClick={() => void app.cancelTool()}>
             <X size={15} /> {tool.okLabel ? tool.cancelLabel : "Close"}
           </button>
         </div>

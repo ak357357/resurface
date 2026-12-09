@@ -45,3 +45,8 @@ describe("importMeshFile", () => {
     expect(fileExtension("dir.v2\\file")).toBe("");
   });
 });
+
+it("rejects a text file renamed to .stl", () => {
+  const data = new TextEncoder().encode("Minutes of the meeting held on Monday. ".repeat(20)).buffer;
+  expect(() => importMeshFile("notes.stl", data)).toThrow(/not a valid STL/);
+});

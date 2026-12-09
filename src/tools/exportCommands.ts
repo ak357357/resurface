@@ -60,7 +60,14 @@ export async function runExport(app: App, id: string): Promise<void> {
     case "exportDrawing": {
       const drawing = id === "exportDrawing";
       let x: number | null = null; // right edge of the previous view on the sheet
-      const layers = app.doc.ofKind("sketch").filter((e) => e.visible).flatMap((e): DxfLayer[] => {
+      let sketches = app.doc.ofKind("sketch").filter((e) => e.visible);
+      if (!sketches.length) {
+        const hidden = app.doc.ofKind("sketch");
+        if (!hidden.length) throw new Error("There are no sketches yet. Make one with Sketch → 2D Sketch.");
+        if (!confirm(`All ${hidden.length} sketches are hidden. Export them anyway?`)) return;
+        sketches = hidden;
+      }
+      const layers = sketches.flatMap((e): DxfLayer[] => {
         const { profile, openWires } = extractProfiles(e.sketch);
         const segments = [...profile.loops.flat(), ...openWires.flatMap((w) => w.segments)];
         if (!drawing) {
@@ -78,7 +85,7 @@ export async function runExport(app: App, id: string): Promise<void> {
         x = view.max[0] + offset[0];
         return [{ name: e.name, segments, drawing: view, offset }];
       });
-      if (!layers.length) throw new Error(drawing ? "Show a sketch with lines, arcs or circles first" : "There are no visible sketches to export");
+      if (!layers.length) throw new Error("The sketches are empty: draw or auto fit some lines, arcs or circles first");
       const file = `${projectName(app)}${drawing ? "-drawing" : ""}.dxf`;
       if (await saveFile(writeDxf(layers), file, "application/dxf"))
         app.toast("success", `${drawing ? "Drawing" : "DXF"} saved: ${layers.length} sketch${layers.length > 1 ? "es, one layer each" : ""}`);

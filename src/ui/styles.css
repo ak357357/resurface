@@ -287,7 +287,8 @@ textarea {
 .rbtn.active svg {
   color: var(--accent);
 }
-.rbtn:disabled {
+.rbtn:disabled,
+.rbtn.off {
   opacity: 0.32;
   cursor: default;
   background: transparent;
@@ -1193,4 +1194,20 @@ kbd {
 .convert-legend-row .count {
   color: var(--text-2, #aab4c0);
   font-variant-numeric: tabular-nums;
+}
+
+/* keep every ribbon button on screen on smaller displays */
+@media (max-width: 1750px) {
+  .ribbon-group {
+    padding: 0 3px;
+  }
+  .rbtn {
+    width: 54px;
+    padding-inline: 0;
+    font-size: 10.5px;
+  }
+}
+.ribbon-body {
+  flex-wrap: wrap;
+  row-gap: 4px;
 }

@@ -33,10 +33,10 @@ export function Ribbon() {
                   return (
                     <button
                       key={c.id}
-                      className={`rbtn${toolId === c.id ? " active" : ""}`}
-                      disabled={!enabled}
+                      className={`rbtn${toolId === c.id ? " active" : ""}${enabled ? "" : " off"}`}
+                      aria-disabled={!enabled}
                       title={c.tooltip + (enabled ? "" : requirementHint(c.requires))}
-                      onClick={() => void executeCommand(app, c.id)}
+                      onClick={() => (enabled ? void executeCommand(app, c.id) : app.toast("info", `${c.label}: first ${requirements(c.requires)}.`))}
                     >
                       <Icon size={22} strokeWidth={1.6} />
                       <span>{c.label}</span>
@@ -52,8 +52,7 @@ export function Ribbon() {
   );
 }
 
-function requirementHint(req?: string[]): string {
-  if (!req?.length) return "";
+function requirements(req?: string[]): string {
   const map: Record<string, string> = {
     mesh: "import a mesh",
     selection: "select triangles on the mesh",
@@ -62,5 +61,9 @@ function requirementHint(req?: string[]): string {
     twoMeshes: "import at least two meshes",
     twoBodies: "create at least two bodies",
   };
-  return `\n(Requires: ${req.map((r) => map[r] ?? r).join(", ")})`;
+  return (req ?? []).map((r) => map[r] ?? r).join(" and ");
+}
+
+function requirementHint(req?: string[]): string {
+  return req?.length ? `\n(Requires: ${requirements(req)})` : "";
 }

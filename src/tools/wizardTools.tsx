@@ -2,6 +2,7 @@
  * Extrude / Revolve / Fillet wizards: select triangles on the scan, check the preview and press OK
  * to get one editable feature, merged into or cut from the chosen body.
  */
+import type { UiState } from "../app/ui-state";
 import type { App } from "../app/App";
 import { compute } from "../app/compute";
 import { newId } from "../core/document";
@@ -30,7 +31,7 @@ interface State {
 
 const TITLE = { extrude: "Extrude Wizard", revolve: "Revolve Wizard", fillet: "Fillet Wizard" };
 const HINT = {
-  extrude: "Brush or smart-select ONE flat face: the top of a boss, or the floor of a pocket.",
+  extrude: "Click ONE flat face (smart select is on): the top of a boss, or the floor of a pocket.",
   revolve: "Select the round surface of one journal, boss or bore. Pick a reference axis first to force it.",
   fillet: "Select only the rounded surface of a fillet.",
 };
@@ -39,6 +40,8 @@ class WizardTool extends Tool<State> {
   id: string;
   label: string;
   allowMeshSelection = true;
+  /** selection mode to go back to when the wizard closes */
+  private previousMode: UiState["selectionMode"] | null = null;
   okLabel = "Create feature";
   private preview: KernelPreview;
   private meshId: string;
@@ -66,6 +69,9 @@ class WizardTool extends Tool<State> {
   }
 
   activate() {
+    // one click on a face selects all of it
+    this.previousMode = this.app.ui.get().selectionMode;
+    this.app.ui.patch({ selectionMode: "smart" });
     this.schedule();
   }
 
@@ -168,6 +174,7 @@ class WizardTool extends Tool<State> {
   }
 
   deactivate() {
+    if (this.previousMode) this.app.ui.patch({ selectionMode: this.previousMode });
     window.clearTimeout(this.timer);
     this.token++;
     this.preview.dispose();

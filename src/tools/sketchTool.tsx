@@ -404,6 +404,8 @@ class SketchEditTool extends Tool<SketchEditState> {
   private lastClickPos = { x: -1e9, y: -1e9 };
   /** Alt held during the current pointer event: place points freely (no snapping) */
   private altDown = false;
+  /** the sketch as it was when the editor opened, for Cancel */
+  private original: Sketch;
 
   constructor(app: App, private sketchId: string) {
     super(app, {
@@ -426,8 +428,16 @@ class SketchEditTool extends Tool<SketchEditState> {
     this.sketch = cloneSketch(e.sketch);
     ensureOrigin(this.sketch);
     this.savedRef = e.sketch;
+    this.original = e.sketch;
     this.label = `Sketch — ${e.name}`;
     this.hint = "Draw over the orange section points. Right-drag rotates the view; use “Normal view” to look straight at the sketch plane.";
+  }
+
+  revert(): boolean {
+    if (this.entity.sketch === this.original) return true;
+    if (!confirm("Discard the changes made to this sketch?")) return false;
+    this.app.doc.transact("Discard sketch changes", () => this.app.doc.update<SketchDoc>(this.sketchId, { sketch: this.original }));
+    return true;
   }
 
   private get entity(): SketchDoc {
@@ -1242,7 +1252,7 @@ class SketchEditTool extends Tool<SketchEditState> {
     const sel = new Set(st.selection);
     const statusRow: [string, string, ("good" | "warn" | "bad")?] =
       st.status === "ok"
-        ? ["Solver", st.dof === 0 && sk.entities.length ? "fully constrained" : `${st.dof} DOF free`, st.dof === 0 && sk.entities.length ? "good" : undefined]
+        ? ["Solver", st.dof === 0 && sk.entities.length ? "fully constrained" : `${st.dof} free (not fully dimensioned)`, st.dof === 0 && sk.entities.length ? "good" : undefined]
         : ["Solver", st.status === "overconstrained" ? "over-constrained" : "failed", "bad"];
     return (
       <>
