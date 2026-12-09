@@ -4,7 +4,7 @@ import type { MeshData } from "../core/types";
 import { compute } from "../app/compute";
 import { markPrepared } from "../app/MeshRuntime";
 import { deleteTriangles, flipNormals } from "../mesh/repair";
-import type { AutoRepairResult } from "../mesh/autoRepair";
+import { largeQuestion, repairSummary, type AutoRepairResult } from "../mesh/autoRepair";
 import { growSelection, invertSelection, selectConnected, shrinkSelection } from "../mesh/select";
 
 function requireMesh(app: App) {
@@ -36,11 +36,12 @@ export async function runMeshCommand(app: App, id: string): Promise<void> {
       return deleteSelectedTriangles(app);
     case "autoRepair": {
       await app.busy("Repairing mesh", async () => {
-        const r = await compute.run<AutoRepairResult>("autoRepair", { mesh: rt.mesh });
+        let r = await compute.run<AutoRepairResult>("autoRepair", { mesh: rt.mesh });
+        // closing a large opening can cap a real bore: that is the user's call
+        if (r.large.length && confirm(largeQuestion(r.large))) r = await compute.run<AutoRepairResult>("autoRepair", { mesh: rt.mesh, closeLarge: true });
         markPrepared(r.mesh);
         app.replaceMesh(e.id, r.mesh, "Auto repair", true);
-        if (r.holesLeft) app.toast("info", `Filled ${r.holesFilled} of ${r.holesFound} holes. ${r.holesLeft} open boundaries remain.`);
-        else app.toast("success", `Repair done: ${r.holesFilled} holes filled, no open edges left`);
+        app.toast(r.holesLeft ? "info" : "success", repairSummary(r), 8000);
       });
       return;
     }

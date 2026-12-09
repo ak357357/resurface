@@ -247,7 +247,7 @@ export function planFeatures(input: MeshData, axis?: Vec3, detail = false): Feat
   for (let i = 0; i + 1 < heights.length; i++) {
     const from = heights[i], to = heights[i + 1];
     const loops = loopsAt((from + to) / 2);
-    if (loops.some((l) => !l.closed)) throw new Error("The scan has open edges: run Auto Repair first");
+    if (loops.some((l) => !l.closed)) throw new Error("The scan has open edges: run Auto Repair, or scan the missing area.");
     const depths = loops.map((loop, k) => loops.filter((o, j) => j !== k && inside(loop.points[0], o.points)).length);
     const chains: Chain[] = [];
     const circles: PlanLevel["circles"] = [];

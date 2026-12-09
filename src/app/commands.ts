@@ -43,7 +43,7 @@ export const COMMANDS: CommandDef[] = [
   { id: "units", label: "Units", icon: Ruler, tab: "mesh", group: "Optimize", tooltip: "Fix the size of a scan saved in inches, cm or metres", requires: ["mesh"] },
   { id: "reduce", label: "Reduce", icon: Shrink, tab: "mesh", group: "Optimize", tooltip: "Reduce the triangle count (quadric decimation)", requires: ["mesh"] },
   { id: "smooth", label: "Smooth", icon: Waves, tab: "mesh", group: "Optimize", tooltip: "Smooth noise (Taubin) — whole mesh or selection", requires: ["mesh"] },
-  { id: "autoRepair", label: "Auto Repair", icon: WandSparkles, tab: "mesh", group: "Repair", tooltip: "Weld cracks, fix normals and close all holes in one click", requires: ["mesh"] },
+  { id: "autoRepair", label: "Auto Repair", icon: WandSparkles, tab: "mesh", group: "Repair", tooltip: "Weld cracks, fix normals and close holes in one click. Asks before closing large openings", requires: ["mesh"] },
   { id: "fillHoles", label: "Fill Holes", icon: Disc, tab: "mesh", group: "Repair", tooltip: "Find and fill holes with curvature-matched patches", requires: ["mesh"] },
   { id: "clean", label: "Clean", icon: Sparkles, tab: "mesh", group: "Repair", tooltip: "Remove small disconnected pieces and degenerate triangles", requires: ["mesh"] },
   { id: "defeature", label: "De-feature", icon: Eraser, tab: "mesh", group: "Repair", tooltip: "Remove the selected stamp/marker and fill it smoothly", requires: ["selection"] },

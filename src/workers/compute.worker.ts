@@ -221,10 +221,10 @@ const jobs: Record<string, Job> = {
     const { detectHelix } = await import("../fit/helix");
     return detectHelix(mesh, triangles);
   },
-  async autoRepair({ mesh }: { mesh: MeshData }) {
+  async autoRepair({ mesh, closeLarge }: { mesh: MeshData; closeLarge?: boolean }) {
     const { autoRepair } = await import("../mesh/autoRepair");
     const { prepareMeshData } = await import("../app/prepare");
-    const r = autoRepair(mesh);
+    const r = autoRepair(mesh, { closeLarge });
     return { ...r, mesh: prepareMeshData({ ...r.mesh, normals: undefined }) };
   },
 };
