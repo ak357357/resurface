@@ -188,6 +188,74 @@ function refine(heights: number[], section: (h: number) => Chain[], tol: number,
   return out;
 }
 
+/**
+ * A hole is seen level by level, so one whose floor is too small to make a level of its own comes out
+ * short. Follow every hole end that is inside the part while the same round hole is still there.
+ */
+function blindDepths(
+  holes: PlanHole[],
+  loopsAt: (h: number) => Chain[],
+  mesh: MeshData,
+  f: Faces,
+  frame: Frame,
+  spacing: number,
+  bottom: number,
+  top: number,
+  step: number,
+): PlanHole[] {
+  const cache = new Map<number, Chain[]>();
+  const section = (h: number) => cache.get(h) ?? cache.set(h, loopsAt(h)).get(h)!;
+  const goesOn = (hole: PlanHole, h: number): boolean => {
+    const loops = section(h);
+    return loops.some((loop) => {
+      if (!loop.closed || loops.filter((o) => o !== loop && inside(loop.points[0], o.points)).length % 2 !== 1) return false;
+      const c = roundLoop(loop, spacing);
+      return !!c && Math.abs(c.radius - hole.radius) < Math.max(0.1, 0.02 * hole.radius) && Math.hypot(c.center[0] - hole.center[0], c.center[1] - hole.center[1]) < Math.max(0.15, 0.03 * hole.radius);
+    });
+  };
+  /** height of the flat floor inside the hole near h, if the scan has one */
+  const floor = (hole: PlanHole, h: number): number => {
+    let area = 0, sum = 0;
+    for (let t = 0; t < f.areas.length; t++) {
+      if (Math.abs(along(f.normals, t, frame.zAxis)) < 0.99) continue;
+      const z = along(f.centers, t, frame.zAxis);
+      if (Math.abs(z - h) > 0.3) continue;
+      if (Math.hypot(along(f.centers, t, frame.xAxis) - hole.center[0], along(f.centers, t, frame.yAxis) - hole.center[1]) > 0.9 * hole.radius) continue;
+      area += f.areas[t];
+      sum += f.areas[t] * z;
+    }
+    return area > 0.2 * hole.radius ** 2 ? sum / area : h;
+  };
+  const follow = (hole: PlanHole, start: number, end: number): number => {
+    const s = Math.sign(end - start);
+    let seen = start;
+    while (Math.abs(end - seen) > 0.05) {
+      // sections are never taken exactly on the end face of the part
+      let next = seen + s * Math.min(step, Math.abs(end - seen) - 0.02);
+      if (goesOn(hole, next)) {
+        seen = next;
+        continue;
+      }
+      while (Math.abs(next - seen) > 0.01) {
+        const mid = (seen + next) / 2;
+        if (goesOn(hole, mid)) seen = mid;
+        else next = mid;
+      }
+      return Math.abs(seen - start) < 0.05 ? start : floor(hole, seen);
+    }
+    return Math.abs(end - start) < 0.05 ? start : end;
+  };
+  const out: PlanHole[] = [];
+  for (const h of holes) {
+    const from = h.from - bottom > 0.05 ? follow(h, h.from, bottom) : h.from;
+    const to = top - h.to > 0.05 ? follow(h, h.to, top) : h.to;
+    const same = out.find((o) => Math.abs(o.radius - h.radius) < 0.1 && Math.hypot(o.center[0] - h.center[0], o.center[1] - h.center[1]) < 0.1 && from < o.to + 0.05 && to > o.from - 0.05);
+    if (same) Object.assign(same, { from: Math.min(same.from, from), to: Math.max(same.to, to) });
+    else out.push({ ...h, from, to });
+  }
+  return out;
+}
+
 /** `detail` follows the shape more closely with thinner levels. */
 export function planFeatures(input: MeshData, axis?: Vec3, detail = false): FeaturePlan {
   const tolerance = defaultTolerance(input);
@@ -289,6 +357,7 @@ export function planFeatures(input: MeshData, axis?: Vec3, detail = false): Feat
     if (chains.length || circles.length) levels.push({ from, to, chains, circles, tapers, loops, depths });
   }
   if (!levels.length) throw new Error("Could not take sections of this part");
+  holes.splice(0, holes.length, ...blindDepths(holes, loopsAt, mesh, f, frame, spacing, heights[0], heights[heights.length - 1], Math.min(1, Math.max(0.25, size / 200))));
 
   let vol = 0;
   for (let t = 0; t < I.length; t += 3) vol += dot(verts[I[t]], cross(verts[I[t + 1]], verts[I[t + 2]]));
