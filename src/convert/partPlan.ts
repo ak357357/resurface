@@ -66,6 +66,8 @@ export interface PartPlan {
   chamfers?: EdgeChamfer[];
   /** curves and sketches the tree gets without a feature built from them */
   references?: { name: string; curve?: Vec3[]; frame?: Frame; sketch?: Sketch }[];
+  /** dimensions of a screw, for the message after Auto Tree */
+  report?: string;
   /** another way to build the same part, used when the kernel cannot build this plan */
   fallback?: PartPlan;
   /** what the plan leaves out, for the message at the end */

@@ -216,8 +216,17 @@ sections and material are for you to add.
 6. A **feeder screw** (a shaft with one helical flight standing well proud of the core) becomes a
    revolve of the core plus one flight section swept along a helix: pitch and hand come from the
    helix fit, the flight section is measured from an axial cut, and the start and end of the
-   flight from the teeth seen at all angles. One-start flights on a solid core only; a bore, a
-   second start, or a flight whose section changes along its length are not modelled.
+   flight from the teeth seen at all angles. When the kernel cannot fuse the flight with the core
+   (a tapered core, say), or for worms and other grooved screws, the screw is built as **one loft
+   through radial sections of the scan**: the part is cut at many heights, the outer radius is read
+   at 200 to 360 angles in each, and the surface is built from B-spline patches that pass through
+   those points (no boolean, so it also covers a second start and a pitch that changes along the
+   screw). The angles follow the flight from section to section, also across gaps in the flight, and
+   the axis is fitted from the outer circles. Outer diameters are made constant per zone and rounded
+   to 0.5 or 0.1 mm. This needs a minute or two on a long screw. Auto Tree also writes a **screw
+   dimension report** into the message (and copies it): length, hand, starts, lead, and the
+   diameter of every zone. A bore, keyways and flats, and the ramp at the end of a flight are not
+   modelled exactly; check with Deviation.
 
 The result is listed under **Design steps** in the model tree. Auto Tree then compares the finished
 body with the scan: if parts of the scan are far from it, or it fell into separate solids, you get an

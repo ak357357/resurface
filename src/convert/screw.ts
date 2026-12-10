@@ -14,6 +14,7 @@ import { simplifyPolyline } from "../sketch/simplify";
 import { radialFrame, radialPoints } from "../cad/radialLoft";
 import type { PartPlan, TreeStep } from "./partPlan";
 import { radialLoftOf } from "./radialScan";
+import { screwReport } from "./screwReport";
 
 const PLANES = 18;
 /** First section angle: off the mesh's own axis-aligned edges. */
@@ -116,7 +117,7 @@ export function planScrew(mesh: MeshData): PartPlan | null {
       sketch: polygonSketch(radialPoints(first.r, radial.angles, first.phase ?? 0)),
       feature: { type: "radialLoft", radial },
     };
-    return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps: [step], meshVolume: Math.abs(vol / 6), countersinks: 0, notModelled: "The bore, if there is one, is not modelled." };
+    return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps: [step], meshVolume: Math.abs(vol / 6), countersinks: 0, notModelled: "The bore, if there is one, is not modelled.", report: screwReport(radial, h.leftHand, pitch).text };
   }
 
   // a tooth stands on the core: a run over a chamfer, a cap or a bore edge is not part of the flight

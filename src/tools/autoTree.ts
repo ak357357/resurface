@@ -129,7 +129,10 @@ export async function autoTreeCommand(app: App): Promise<void> {
     }
     app.setActiveEntity(bodyId);
     const summary = `${TYPE_LABEL[plan.type]}${plan.teeth ? `, ${plan.teeth} teeth` : ""}: ${step} steps.`;
-    const notModelled = plan.notModelled ? ` ${plan.notModelled}` : chamferFailed ? " A chamfer was found but could not be built." : plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
+    const report = plan.report ?? plan.fallback?.report;
+    if (report) void navigator.clipboard?.writeText(report).catch(() => undefined);
+    const notModelledBase = plan.notModelled ? ` ${plan.notModelled}` : chamferFailed ? " A chamfer was found but could not be built." : plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
+    const notModelled = notModelledBase + (report ? `\nScrew dimensions (also copied):\n${report}` : "");
     /** The kernel could not fuse the flight with the core: keep them as two bodies and check a mesh union. */
     const meshFallback = async (f: { core: string; flight: string; combine: string }, why: string) => {
       const k = await app.getKernel();
