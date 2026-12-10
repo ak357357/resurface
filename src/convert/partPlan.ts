@@ -19,6 +19,7 @@ import { planScrew } from "./screw";
 import { mouthSteps } from "./mouths";
 import { findEdgeChamfers, type EdgeChamfer } from "./chamfers";
 import { findSideHoles, plugSideHoles, sideHoleSteps } from "./sideHoles";
+import type { RadialLoft } from "../cad/radialLoft";
 import { faces, frameAt, levelError, planFeatures, type FeaturePlan, type PlanHole } from "./featurePlan";
 import { cleanMesh, defaultTolerance } from "./index";
 import { draftDeg, holeGroups, holeSketch, levelSketch, planSpacing } from "./treeSketch";
@@ -37,12 +38,15 @@ export type SolidFeature = { type: "extrude"; distance: number; draftDeg?: numbe
 /** the sketch is swept along this helix (its start point is on the profile plane) */
 export type SweepFeature = { type: "sweep"; helix: HelixParams; /** the path itself, when the pitch changes along it */ path?: Vec3[] };
 
+/** one loft through radial sections of the scan: a single valid solid for screws the kernel cannot fuse */
+export type RadialFeature = { type: "radialLoft"; radial: RadialLoft };
+
 export interface TreeStep {
   op: "add" | "cut";
   name: string;
   frame: Frame;
   sketch: Sketch;
-  feature: SolidFeature | SweepFeature;
+  feature: SolidFeature | SweepFeature | RadialFeature;
   pattern?: Pattern;
   /** the tool is mirrored about this plane and both halves are used */
   mirror?: { origin: Vec3; normal: Vec3 };
@@ -62,6 +66,8 @@ export interface PartPlan {
   chamfers?: EdgeChamfer[];
   /** curves and sketches the tree gets without a feature built from them */
   references?: { name: string; curve?: Vec3[]; frame?: Frame; sketch?: Sketch }[];
+  /** another way to build the same part, used when the kernel cannot build this plan */
+  fallback?: PartPlan;
   /** what the plan leaves out, for the message at the end */
   notModelled?: string;
 }

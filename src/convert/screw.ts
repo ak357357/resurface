@@ -11,7 +11,9 @@ import { detectHelix, type DetectedHelix } from "../fit/helix";
 import { sectionMesh } from "../mesh/section";
 import { addLine, addPoint, createSketch, ensureOrigin, type Sketch } from "../sketch/model";
 import { simplifyPolyline } from "../sketch/simplify";
+import { radialFrame, radialPoints } from "../cad/radialLoft";
 import type { PartPlan, TreeStep } from "./partPlan";
+import { radialLoftOf } from "./radialScan";
 
 const PLANES = 18;
 /** First section angle: off the mesh's own axis-aligned edges. */
@@ -102,6 +104,21 @@ export function planScrew(mesh: MeshData): PartPlan | null {
   // thread-sized relief (a bolt) is left to the revolve; a feeder flight stands well proud
   if (!(dh >= Math.max(0.8, 0.2 * rOuter)) || !(rCore > 0.5)) return null;
 
+  /** The whole screw as one loft through radial sections of the scan (no boolean needed). */
+  function radialPlan(follow: boolean): PartPlan | null {
+    const radial = radialLoftOf(mesh, { O, axis, x0, y0 }, zMin, zMax, Math.min(pitch / 24, length / 220), follow ? ((h.leftHand ? -1 : 1) * 2 * Math.PI) / pitch : 0);
+    if (!radial) return null;
+    const first = radial.sections[0];
+    const step: TreeStep = {
+      op: "add",
+      name: `Screw, loft through ${radial.sections.length} sections, pitch ${pitch.toFixed(2)} ${h.leftHand ? "left" : "right"} hand`,
+      frame: radialFrame(radial, first.z),
+      sketch: polygonSketch(radialPoints(first.r, radial.angles, (radial.twist ?? 0) * first.z)),
+      feature: { type: "radialLoft", radial },
+    };
+    return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps: [step], meshVolume: Math.abs(vol / 6), countersinks: 0, notModelled: "The bore, if there is one, is not modelled." };
+  }
+
   // a tooth stands on the core: a run over a chamfer, a cap or a bore edge is not part of the flight
   const onCore = (a: number, b: number): boolean => {
     // against the core under the tooth itself: a tapered or stepped core is not one radius
@@ -113,6 +130,8 @@ export function planScrew(mesh: MeshData): PartPlan | null {
   const f0 = env[0], delta = Math.max(0.1, 0.1 * dh);
   /** Blank cylinder minus a groove swept along a path of changing pitch. */
   function grooved(): PartPlan | null {
+    const lofted = radialPlan(!changing);
+    if (lofted) return lofted;
     const valley = rCore + 0.3 * dh;
     const found: { a: number; b: number }[] = [];
     for (let j = 1; j < bins - 1; j++) {
@@ -278,5 +297,5 @@ export function planScrew(mesh: MeshData): PartPlan | null {
       feature: { type: "sweep", helix },
     },
   ];
-  return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps, meshVolume: Math.abs(vol / 6), countersinks: 0 };
+  return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps, meshVolume: Math.abs(vol / 6), countersinks: 0, fallback: radialPlan(true) ?? undefined };
 }

@@ -63,7 +63,8 @@ export async function autoTreeCommand(app: App): Promise<void> {
           const hx = s.feature.helix;
           const pathId = app.doc.add<Sketch3DEntity>({ id: newId("s3"), kind: "sketch3d", name: label(`Helix R${hx.radius.toFixed(2)} P${hx.pitch.toFixed(2)} T${hx.turns.toFixed(1)} ${hx.leftHand ? "LH" : "RH"}`), visible: true, curves: [{ points: s.feature.path ?? helixPoints(hx), closed: false }], meshId: mesh.id, helix: true, step }).id;
           feature = { type: "sweep", pathId, curve: 0, sketchId, diameter: 0 };
-        } else
+        } else if (s.feature.type === "radialLoft") feature = { type: "loft", sketchIds: [], solid: true, radial: s.feature.radial };
+        else
           feature =
             s.feature.type === "extrude"
               ? { type: "extrude", sketchId, distance: s.feature.distance, distance2: 0, solid: true, draftDeg: s.feature.draftDeg }
@@ -151,11 +152,55 @@ export async function autoTreeCommand(app: App): Promise<void> {
       const verdict = check.bad ? `${check.beyond.toFixed(1)} % of the scan is more than ${check.limit.toFixed(2)} mm from the fused model (worst ${check.worst.toFixed(2)} mm): the flight or the core is wrong.` : `The fused mesh differs from the scan by ${diff.toFixed(1)} % in volume and fits within ${check.limit.toFixed(2)} mm.`;
       app.toast(check.bad ? "error" : "info", `${summary} The kernel could not fuse the flight with the core (${why}), so they are two bodies. ${verdict} The fused mesh is in Scan data, hidden.${notModelled}`, 15000);
     };
+    /** The kernel could not fuse the flight: build the screw as one loft through radial sections instead. */
+    const loftFallback = async (f: { core: string; flight: string; combine: string }, why: string) => {
+      const alt = plan.fallback!.steps[0];
+      if (alt.feature.type !== "radialLoft") throw new Error("no loft plan");
+      const radial = alt.feature.radial;
+      let added = "";
+      app.doc.transact("Auto tree: screw as loft", () => {
+        app.doc.remove(f.combine);
+        app.doc.update(f.core, { visible: false });
+        app.doc.update(f.flight, { visible: false });
+        added = app.doc.add<BodyEntity>({ id: newId("b"), kind: "body", name: app.doc.uniqueName(`${++step}. ${alt.name}`), visible: true, feature: { type: "loft", sketchIds: [], solid: true, radial }, step }).id;
+      });
+      try {
+        const k = await app.getKernel();
+        const shape = await app.features.ensureShape(added);
+        const info = await k.info(shape);
+        if (info.valid === false || info.solids !== 1) throw new Error("the loft is not one valid solid");
+        const model = await k.tessellate(shape, { linearDeflection: 0.05, angularDeflectionDeg: 10 });
+        const check = await compute.run<ModelCheck>("checkModel", { scan: mesh.mesh, model: { positions: model.positions, indices: model.indices } });
+        const diff = (Math.abs((info.volume ?? 0) - plan.meshVolume) / plan.meshVolume) * 100;
+        // a loft that is far from the scan is no better than separate bodies
+        if (check.bad || diff > 3) throw new Error(`the loft is ${diff.toFixed(1)} % off in volume`);
+        app.setActiveEntity(added);
+        app.toast(check.bad ? "error" : "info", `${summary} The kernel could not fuse the flight with the core (${why}), so the screw is one loft through ${radial.sections.length} sections of the scan. Volume differs by ${diff.toFixed(1)} %${check.bad ? `, ${check.beyond.toFixed(1)} % of the scan is more than ${check.limit.toFixed(2)} mm away (worst ${check.worst.toFixed(2)} mm)` : `, fits within ${check.limit.toFixed(2)} mm`}. The core and the flight stay in the tree, hidden.`, 15000);
+      } catch (e) {
+        // not usable: back to the separate core and flight
+        app.doc.transact("Undo screw loft", () => {
+          app.doc.remove(added);
+          app.doc.update(f.core, { visible: true });
+          app.doc.update(f.flight, { visible: true });
+        });
+        throw e;
+      }
+    };
+    const fuseFailed = async (f: { core: string; flight: string; combine: string }, why: string) => {
+      if (plan.fallback) {
+        try {
+          return await loftFallback(f, why);
+        } catch {
+          // the mesh union below is the last resort
+        }
+      }
+      return meshFallback(f, why);
+    };
     try {
       const k = await app.getKernel();
       const shape = await app.features.ensureShape(bodyId);
       const info = await k.info(shape);
-      if (fuse && (info.valid === false || info.solids !== 1)) return await meshFallback(fuse, "the result is not one valid solid");
+      if (fuse && (info.valid === false || info.solids !== 1)) return await fuseFailed(fuse, "the result is not one valid solid");
       const diff = (Math.abs((info.volume ?? 0) - plan.meshVolume) / plan.meshVolume) * 100;
       // compare the scan with the body: a volume figure alone can hide a missing hole
       const model = await k.tessellate(shape, { linearDeflection: 0.05, angularDeflectionDeg: 10 });
@@ -173,7 +218,7 @@ export async function autoTreeCommand(app: App): Promise<void> {
     } catch (e) {
       if (fuse) {
         try {
-          return await meshFallback(fuse, e instanceof Error ? e.message : String(e));
+          return await fuseFailed(fuse, e instanceof Error ? e.message : String(e));
         } catch (e2) {
           e = e2;
         }

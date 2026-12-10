@@ -17,6 +17,7 @@ import type {
   Vec2,
   Vec3,
 } from "./types";
+import type { RadialLoft } from "../cad/radialLoft";
 import type { Sketch } from "../sketch/model";
 import type { QuadMesh } from "../freeform/quadMesh";
 import type { FaceKind } from "../convert/brepPlan";
@@ -174,7 +175,7 @@ export type FeatureDef =
   | { type: "fitSurface"; surface: BSplineSurfaceDef; meshId?: string; stats?: FitStats }
   | { type: "freeform"; cage: QuadMesh; meshId?: string; solid: boolean; stats?: FitStats }
   | { type: "primitive"; def: PrimitiveDef; size: number }
-  | { type: "loft"; sketchIds: string[]; solid: boolean }
+  | { type: "loft"; sketchIds: string[]; solid: boolean; /** sections given as radii round an axis (Auto Tree screws) instead of sketches */ radial?: RadialLoft }
   | { type: "boolean"; op: "union" | "cut" | "intersect"; targetId: string; toolId: string }
   | { type: "fillet"; baseId: string; edges: number[]; radius: number }
   | { type: "chamfer"; baseId: string; edges: number[]; distance: number }
