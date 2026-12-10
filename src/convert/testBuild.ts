@@ -2,7 +2,7 @@
 import type { OcctKernel } from "../cad/OcctKernel";
 import type { ShapeId } from "../cad/kernelTypes";
 import { helixPoints } from "../cad/helix";
-import { radialSections } from "../cad/radialLoft";
+import { buildRadial } from "../cad/radialBuild";
 import { extractProfiles } from "../sketch/profiles";
 import { pickEdges } from "./chamfers";
 import type { PartPlan } from "./partPlan";
@@ -13,7 +13,7 @@ export function build(k: OcctKernel, plan: PartPlan): ShapeId {
     const { profile } = extractProfiles(s.sketch);
     let tool =
       s.feature.type === "radialLoft"
-        ? k.loft({ sections: radialSections(s.feature.radial), solid: true })
+        ? buildRadial(k, s.feature.radial)
         : s.feature.type === "sweep"
         ? k.sweep({ frame: s.frame, profile, path: { points: s.feature.path ?? helixPoints(s.feature.helix) }, frenet: true })
         : s.feature.type === "extrude"

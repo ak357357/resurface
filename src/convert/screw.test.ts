@@ -6,6 +6,8 @@ import type { Frame, Loop2D, Vec2 } from "../core/types";
 import { planPart } from "./partPlan";
 import { build } from "./testBuild";
 import { stlOf } from "./testShapes";
+import { buildRadial } from "../cad/radialBuild";
+import { meshVolume } from "../mesh/meshVolume";
 
 const poly = (pts: Vec2[]): Loop2D => pts.map((a, i) => ({ type: "line", a, b: pts[(i + 1) % pts.length] }));
 
@@ -49,6 +51,21 @@ describe("feeder screw", () => {
       const body = build(k, plan);
       expect(Math.abs(k.info(body).volume! - truth) / truth).toBeLessThan(0.04);
     }, 240000);
+
+  it("also reads it as one loft through radial sections, built from its own B-spline patches", () => {
+    const part = screw(false);
+    const truth = k.info(part).volume!;
+    const plan = planPart(stlOf(k, part, 0.03, 8));
+    expect(plan.fallback?.steps[0].feature.type).toBe("radialLoft");
+    const f = plan.fallback!.steps[0].feature;
+    if (f.type !== "radialLoft") throw new Error("no loft");
+    const body = buildRadial(k, f.radial);
+    expect(k.info(body).valid).toBe(true);
+    expect(k.info(body).solids).toBe(1);
+    const t = k.tessellate(body, { linearDeflection: 0.05, angularDeflectionDeg: 8 });
+    // the kernel's own volume of a sewn B-spline solid is not reliable: from the mesh
+    expect(Math.abs(meshVolume(t.positions, t.indices) - truth) / truth).toBeLessThan(0.04);
+  }, 240000);
 
   it("leaves a plain shaft alone", () => {
     const shaft = k.revolve({

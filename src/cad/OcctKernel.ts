@@ -398,6 +398,11 @@ export class OcctKernel implements KernelApi {
         if (!mf.IsDone()) throw new Error(`surface ${i}: face construction failed`);
         sew.Add(s.add(mf.Face()));
       });
+      for (const [i, cap] of (a.caps ?? []).entries()) {
+        const regions = buildRegions(cap.profile);
+        if (regions.length !== 1) throw new Error(`cap ${i} must be a single closed loop`);
+        sew.Add(this.regionFace(s, gp, cap.frame, regions[0]));
+      }
       sew.Perform(gp.progress());
       const sewed: TopoDS_Shape = s.add(sew.SewedShape());
       if (!a.makeSolid) return this.keepAndRegister(s, this.unwrap(s, sewed));

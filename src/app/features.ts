@@ -3,7 +3,7 @@
  * shape; re-evaluation releases the previous one. Bodies can depend on sketches and on other
  * bodies (booleans, fillets, mirror).
  */
-import { radialSections } from "../cad/radialLoft";
+import { buildRadial } from "../cad/radialBuild";
 import type { BodyEntity, FeatureDef, Sketch3DEntity, SketchEntity } from "../core/entities";
 import type { Frame, Profile2D } from "../core/types";
 import { cross, normalize, sub } from "../core/vec";
@@ -221,12 +221,14 @@ export class FeatureEvaluator {
           break;
         }
         case "loft": {
-          const sections = f.radial
-            ? radialSections(f.radial)
-            : f.sketchIds.map((sid) => {
-                const sk = this.sketch(sid);
-                return { frame: sk.frame, profile: extractProfiles(sk.sketch).profile };
-              });
+          if (f.radial) {
+            id = await buildRadial(k, f.radial);
+            break;
+          }
+          const sections = f.sketchIds.map((sid) => {
+            const sk = this.sketch(sid);
+            return { frame: sk.frame, profile: extractProfiles(sk.sketch).profile };
+          });
           id = await k.loft({ sections, solid: f.solid });
           break;
         }

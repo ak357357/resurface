@@ -11,6 +11,7 @@ import { pickEdges } from "../convert/chamfers";
 import { modelProblem, type ModelCheck } from "../convert/checkModel";
 import type { PartPlan, TreeStep } from "../convert/partPlan";
 import { unionMeshes } from "../mesh/csg";
+import { meshVolume } from "../mesh/meshVolume";
 import { meshBounds } from "../mesh/topology";
 
 const TYPE_LABEL = { revolve: "Revolve part", extrude: "Extrude part", mixed: "Mixed part (revolve + extrude)", screw: "Screw (revolve core + helical flight)" };
@@ -171,7 +172,7 @@ export async function autoTreeCommand(app: App): Promise<void> {
         if (info.valid === false || info.solids !== 1) throw new Error("the loft is not one valid solid");
         const model = await k.tessellate(shape, { linearDeflection: 0.05, angularDeflectionDeg: 10 });
         const check = await compute.run<ModelCheck>("checkModel", { scan: mesh.mesh, model: { positions: model.positions, indices: model.indices } });
-        const diff = (Math.abs((info.volume ?? 0) - plan.meshVolume) / plan.meshVolume) * 100;
+        const diff = (Math.abs(meshVolume(model.positions, model.indices) - plan.meshVolume) / plan.meshVolume) * 100;
         // a loft that is far from the scan is no better than separate bodies
         if (check.bad || diff > 3) throw new Error(`the loft is ${diff.toFixed(1)} % off in volume`);
         app.setActiveEntity(added);
@@ -201,9 +202,10 @@ export async function autoTreeCommand(app: App): Promise<void> {
       const shape = await app.features.ensureShape(bodyId);
       const info = await k.info(shape);
       if (fuse && (info.valid === false || info.solids !== 1)) return await fuseFailed(fuse, "the result is not one valid solid");
-      const diff = (Math.abs((info.volume ?? 0) - plan.meshVolume) / plan.meshVolume) * 100;
       // compare the scan with the body: a volume figure alone can hide a missing hole
       const model = await k.tessellate(shape, { linearDeflection: 0.05, angularDeflectionDeg: 10 });
+      // from the mesh: the kernel\'s volume of a sewn B-spline solid is wrong
+      const diff = (Math.abs(meshVolume(model.positions, model.indices) - plan.meshVolume) / plan.meshVolume) * 100;
       const check = await compute.run<ModelCheck>("checkModel", { scan: mesh.mesh, model: { positions: model.positions, indices: model.indices } });
       const problem = modelProblem(check, info.solids);
       if (problem) {

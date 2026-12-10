@@ -3,7 +3,7 @@
  * Each tool previews the result through the OCCT kernel and commits a BodyEntity holding the
  * feature definition (re-evaluated by FeatureEvaluator when inputs change).
  */
-import { radialSections } from "../cad/radialLoft";
+import { buildRadial } from "../cad/radialBuild";
 import * as THREE from "three";
 import type { App } from "../app/App";
 import { newId } from "../core/document";
@@ -248,7 +248,7 @@ async function buildFeature(app: App, k: import("../cad/KernelClient").KernelCli
       throw new Error("The sketch has no geometry to revolve");
     }
     case "loft":
-      return k.loft({ sections: f.radial ? radialSections(f.radial) : f.sketchIds.map((id) => ({ frame: sk(id).frame, profile: extractProfiles(sk(id).sketch).profile })), solid: f.solid });
+      return f.radial ? buildRadial(k, f.radial) : k.loft({ sections: f.sketchIds.map((id) => ({ frame: sk(id).frame, profile: extractProfiles(sk(id).sketch).profile })), solid: f.solid });
     case "primitive":
       return k.primitiveFace(f.def, { size: f.size });
     case "boolean": {

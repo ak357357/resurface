@@ -106,7 +106,7 @@ export function planScrew(mesh: MeshData): PartPlan | null {
 
   /** The whole screw as one loft through radial sections of the scan (no boolean needed). */
   function radialPlan(): PartPlan | null {
-    const radial = radialLoftOf(mesh, { O, axis, x0, y0 }, zMin, zMax, Math.min(pitch / 24, length / 220));
+    const radial = radialLoftOf(mesh, { O, axis, x0, y0 }, zMin, zMax, Math.min(pitch / 16, length / 160));
     if (!radial) return null;
     const first = radial.sections[0];
     const step: TreeStep = {

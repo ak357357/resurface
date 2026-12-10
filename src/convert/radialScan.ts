@@ -59,6 +59,48 @@ export function radiiAt(mesh: MeshData, f: AxisFrame, z: number, angles: number[
 }
 
 
+
+/**
+ * The even grid of angles plus the corners of the outline (the edges of the flights), found in a few
+ * sections with their angles turned to follow the flight. A corner gets a pair of angles close
+ * to it on each side, so the edge of a flight stays sharp and not a slope across a whole step.
+ */
+function withCorners(mesh: MeshData, f: AxisFrame, zs: number[], phase: number[], base: number[]): number[] {
+  const FINE = 1440, TWO = 2 * Math.PI, tol = 0.3;
+  const fine = Array.from({ length: FINE }, (_, i) => (TWO * i) / FINE);
+  const found: number[] = [];
+  const simplify = (xy: [number, number][], lo: number, hi: number, keep: number[]) => {
+    let worst = 0, at = -1;
+    const [ax, ay] = xy[lo % FINE], [bx, by] = xy[hi % FINE];
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    for (let i = lo + 1; i < hi; i++) {
+      const d = Math.abs((xy[i % FINE][0] - ax) * (by - ay) - (xy[i % FINE][1] - ay) * (bx - ax)) / len;
+      if (d > worst) (worst = d), (at = i);
+    }
+    if (worst > tol && at > 0) {
+      simplify(xy, lo, at, keep);
+      keep.push(at % FINE);
+      simplify(xy, at, hi, keep);
+    }
+  };
+  const picks = Array.from({ length: 8 }, (_, i) => Math.floor(((i + 0.5) * zs.length) / 8));
+  for (const idx of picks) {
+    const r = radiiAt(mesh, f, zs[idx], fine, phase[idx]);
+    if (!r) continue;
+    const xy = r.map((v, i): [number, number] => [v * Math.cos(fine[i]), v * Math.sin(fine[i])]);
+    const keep: number[] = [0, FINE / 2];
+    simplify(xy, 0, FINE / 2, keep);
+    simplify(xy, FINE / 2, FINE, keep);
+    found.push(...keep);
+  }
+  found.sort((a, b) => a - b);
+  const merged: number[] = [];
+  for (const k of found) if (!merged.length || k - merged[merged.length - 1] > 1) merged.push(k);
+  const extra = merged.flatMap((k) => [fine[(k - 1 + FINE) % FINE], fine[k], fine[(k + 1) % FINE]]);
+  const all = [...base, ...extra].sort((a, b) => a - b).filter((a, i, arr) => i === 0 || a - arr[i - 1] > 2e-3);
+  return all.length > 360 ? base : all;
+}
+
 /**
  * Sections along the axis: even steps of at most dz, with a pair of close sections where the core
  * jumps (a shoulder), so the loft keeps the step instead of a ramp. The angles of each section are
@@ -123,9 +165,10 @@ export function radialLoftOf(mesh: MeshData, f: AxisFrame, zMin: number, zMax: n
   // phase of each section: the turns between neighbours added up
   const phase: number[] = [0];
   for (let i = 1; i < list.length; i++) phase.push(phase[i - 1] + ((shiftOf(list[i - 1].r, list[i].r) * TWO) / FINE) * (list[i].z - list[i - 1].z > 0.5 * dz ? 1 : 0));
+  const gridAngles = withCorners(mesh, f, list.map((l) => l.z), phase, angles);
   const sections = list.map((s, i) => {
-    const r = radiiAt(mesh, f, s.z, angles, phase[i]);
-    return { z: s.z, r: (r ?? s.r.slice(0, M)).map((v) => Math.max(v, 0.2)), phase: phase[i] };
+    const r = radiiAt(mesh, f, s.z, gridAngles, phase[i]);
+    return { z: s.z, r: (r ?? new Array(gridAngles.length).fill(s.r[0])).map((v) => Math.max(v, 0.2)), phase: phase[i] };
   });
-  return { origin: f.O, axis: f.axis, xDir: f.x0, angles, sections };
+  return { origin: f.O, axis: f.axis, xDir: f.x0, angles: gridAngles, sections };
 }

@@ -63,6 +63,8 @@ export interface PatchesToShapeArgs {
   surfaces: BSplineSurfaceDef[];
   sewTolerance: number;
   makeSolid: boolean;
+  /** planar faces (a closed loop on a frame) sewn in with the patches, to close their ends */
+  caps?: LoftSection[];
 }
 
 export type PrimitiveBounds = { uMin: number; uMax: number; vMin: number; vMax: number } | { size: number };
