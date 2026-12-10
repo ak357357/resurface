@@ -13,6 +13,9 @@ import type { MeshView } from "../viewer/MeshView";
 import type { BodyView } from "../viewer/views";
 import { fatSegments, lineMaterial, pointSprites } from "../viewer/draw";
 import { copyReport, reportText } from "./report";
+import { inspectDiameters, type InspectResult } from "../analysis/inspect";
+import { inspectionPdf, verdict, zoneName, type InspectLine } from "../analysis/inspectPdf";
+import { saveFile } from "./files";
 import { gdtChecks, type GdtFeature } from "../fit/gdt";
 import { angleBetweenLines, angleBetweenPlanes, axisOf, distancePointLine, distancePointPlane } from "../fit/reference";
 
@@ -765,12 +768,120 @@ class MeasureTool extends Tool<{ mode: "points" | "refs"; picks: Vec3[]; a: stri
   }
 }
 
+// ---------------------------------------------------------------------------
+// Diameter inspection
+// ---------------------------------------------------------------------------
+
+class InspectTool extends Tool<{ running: boolean; res: InspectResult | null; nominal: Record<number, number | null>; tol: number; picked: number | null }> {
+  id = "inspect";
+  label = "Inspect Diameters";
+  hint = "Measures every diameter zone of a turned or screw part from the scan. Type the drawing size to get OK / NOT OK, click on the part to pick a zone, then make the PDF.";
+  okLabel: string | null = null;
+  private meshId: string;
+
+  constructor(app: App) {
+    super(app, { running: false, res: null, nominal: {}, tol: 0.1, picked: null });
+    const m = app.activeMesh();
+    if (!m) throw new Error("Import a mesh first");
+    this.meshId = m.id;
+  }
+
+  activate() {
+    void this.run();
+  }
+
+  async run() {
+    const ent = this.app.doc.get<MeshEntity>(this.meshId);
+    if (!ent) return;
+    this.set({ running: true });
+    try {
+      const res = await this.app.busy("Measuring diameters", async () => inspectDiameters(ent.mesh));
+      if (!res) return;
+      if (!res.zones.length) this.app.toast("info", "No round (turned) zones found on this part.");
+      this.set({ res, nominal: {}, picked: null });
+    } finally {
+      this.set({ running: false });
+    }
+  }
+
+  private lines(): InspectLine[] {
+    const res = this.s.res;
+    if (!res) return [];
+    return res.zones.map((zone) => ({ zone, nominal: this.s.nominal[zone.id] ?? null, tol: this.s.tol }));
+  }
+
+  onPointerDown(e: ToolPointerEvent): boolean {
+    const res = this.s.res;
+    if (e.button !== 0 || !res) return false;
+    const hit = e.pick();
+    if (!hit) return false;
+    const f = res.frame;
+    const z = (hit.point[0] - f.O[0]) * f.axis[0] + (hit.point[1] - f.O[1]) * f.axis[1] + (hit.point[2] - f.O[2]) * f.axis[2] - res.zMin;
+    const along = res.zones.filter((q) => z >= q.z0 && z <= q.z1);
+    if (!along.length) return true;
+    // the radius of the clicked point decides between tops and root
+    const d = (hit.point[0] - f.O[0]) ** 2 + (hit.point[1] - f.O[1]) ** 2 + (hit.point[2] - f.O[2]) ** 2 - ((hit.point[0] - f.O[0]) * f.axis[0] + (hit.point[1] - f.O[1]) * f.axis[1] + (hit.point[2] - f.O[2]) * f.axis[2]) ** 2;
+    const rad = Math.sqrt(Math.max(0, d));
+    const best = along.reduce((a, b) => (Math.abs(a.diameter / 2 - rad) <= Math.abs(b.diameter / 2 - rad) ? a : b));
+    this.set({ picked: best.id });
+    return true;
+  }
+
+  private async pdf() {
+    const bytes = await this.app.busy("Making the report", () => inspectionPdf(this.s.res!, this.lines(), this.app.doc.get<MeshEntity>(this.meshId)?.name ?? "Scan"));
+    if (bytes) await saveFile(bytes, "Inspection report.pdf", "application/pdf");
+  }
+
+  renderPanel() {
+    const s = this.s;
+    const res = s.res;
+    return (
+      <>
+        <Section title="Inspection">
+          <Field label="Tolerance +-">
+            <NumberInput value={s.tol} unit="mm" min={0.001} step={0.01} onChange={(tol) => this.set({ tol })} />
+          </Field>
+          <button className="btn small" onClick={() => void this.run()} disabled={s.running}>
+            Measure again
+          </button>
+          <button className="btn small" onClick={() => void this.pdf()} disabled={!res}>
+            PDF report
+          </button>
+        </Section>
+        {res && (
+          <Section title={`Zones (length ${res.length.toFixed(2)} mm)`}>
+            {this.lines().map((l) => {
+              const z = l.zone, v = verdict(l);
+              return (
+                <div key={z.id} style={{ marginBottom: 8, outline: s.picked === z.id ? "1px solid #ffd23f" : "none", padding: 2 }}>
+                  <div>
+                    <b>{z.id}.</b> {zoneName(z)}: <b>{z.diameter.toFixed(3)} mm</b> {v === "ok" ? "OK" : v === "bad" ? "NOT OK" : ""}
+                  </div>
+                  <div className="note">
+                    {z.z0.toFixed(1)} to {z.z1.toFixed(1)} mm, spread {z.sigma.toFixed(3)}, roundness {z.roundness === null ? "-" : z.roundness.toFixed(3)}
+                    {z.straightness !== null ? `, straightness ${z.straightness.toFixed(3)}` : ""}
+                  </div>
+                  <Field label="Drawing size">
+                    <NumberInput value={l.nominal ?? 0} unit="mm" min={0} step={0.1} onChange={(n) => this.set({ nominal: { ...s.nominal, [z.id]: n > 0 ? n : null } })} />
+                  </Field>
+                </div>
+              );
+            })}
+            <div className="note">Figures are as good as the scan itself: scanner accuracy is not included.</div>
+          </Section>
+        )}
+      </>
+    );
+  }
+}
+
 export function startAnalysisTool(app: App, id: string): void {
   const map: Record<string, ToolClass> = {
     deviation: DeviationTool,
     curvatureMap: CurvatureTool,
     wallThickness: WallThicknessTool,
     measure: MeasureTool,
+    inspect: InspectTool,
   };
   const T = map[id];
   if (T) app.startTool(new T(app));

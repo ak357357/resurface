@@ -352,3 +352,7 @@ Resurface's own code is private. Third-party components:
 - React (MIT);
 - lucide icons (ISC);
 - Electron (MIT).
+
+### Inspect Diameters (Analyze tab)
+
+For turned and screw parts: cuts the scan along its fitted axis, fits circles and lists every diameter zone with roundness, straightness, length range and spread. Type the drawing size and tolerance for OK / NOT OK, click the part to pick a zone, and make a PDF inspection report. Accuracy is that of the scan; scanner accuracy and scale error are not included.
