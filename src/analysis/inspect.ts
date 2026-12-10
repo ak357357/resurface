@@ -156,12 +156,26 @@ function measureCut(loops: [number, number][][], z: number): Cut | null {
     const res = pts.map(([x, y]) => Math.hypot(x - f.cx, y - f.cy) - f.r);
     return { z, rmax, rmin, flighted: false, d: 2 * f.r, droot: null, round: Math.max(...res) - Math.min(...res), centre: [f.cx, f.cy] };
   }
-  const tip = r.map((v, i) => (v >= rmax - 0.3 ? i : -1)).filter((i) => i >= 0);
+  // the crest of the flight is a flat land at one radius, so many points pile up there: the radius where the
+  // arc length is densest within 0.4 mm of the highest point (flanks spread thin, noise on the highest point is
+  // not followed). The points around that peak give the radius.
+  const tip = r.map((v, i) => (v >= rmax - 0.4 ? i : -1)).filter((i) => i >= 0);
+  const BIN = 0.025, nb = Math.ceil(0.4 / BIN) + 1;
+  const hist = new Float64Array(nb);
+  for (const i of tip) hist[Math.min(nb - 1, Math.floor((rmax - r[i]) / BIN))] += w[i];
+  let pk = 0, pv = -1;
+  for (let b = 0; b < nb; b++) {
+    const v = (hist[b - 1] ?? 0) + hist[b] + (hist[b + 1] ?? 0);
+    if (v > pv) (pv = v), (pk = b);
+  }
+  const pr = rmax - (pk + 0.5) * BIN;
+  const near = tip.filter((i) => Math.abs(r[i] - pr) <= 0.05);
+  if (near.length < 3) return null;
   const root = r.map((v, i) => (v <= rmin + 0.3 ? i : -1)).filter((i) => i >= 0);
   if (tip.length < 4 || root.length < 4) return null;
   const rt = tip.map((i) => r[i]).sort((a, b) => a - b);
   const round = rt[Math.floor(0.98 * (rt.length - 1))] - rt[Math.floor(0.02 * (rt.length - 1))];
-  return { z, rmax, rmin, flighted: true, d: 2 * wmedian(tip), droot: 2 * wmedian(root), round, centre: null };
+  return { z, rmax, rmin, flighted: true, d: 2 * wmedian(near), droot: 2 * wmedian(root), round, centre: null };
 }
 
 export function inspectDiameters(mesh: MeshData, opts: { step?: number; axis?: AxisFrame } = {}): InspectResult | null {
@@ -242,6 +256,26 @@ export function inspectDiameters(mesh: MeshData, opts: { step?: number; axis?: A
         r.idx = [];
       } else groups.push(r);
     }
+  }
+  // the flight is not one diameter: its outer diameter is reported every WIN mm along the screw
+  const WIN = 40;
+  for (const r of [...runs]) {
+    if (r.kind !== "od" || !r.flighted || r.idx.length < 8) continue;
+    const z0 = cuts[r.idx[0]].z;
+    const parts = new Map<number, number[]>();
+    for (const i of r.idx) {
+      const k = Math.floor((cuts[i].z - z0) / WIN);
+      parts.set(k, [...(parts.get(k) ?? []), i]);
+    }
+    const ks = [...parts.keys()].sort((a, b) => a - b);
+    const last = ks[ks.length - 1];
+    // a short tail joins the window before it
+    if (ks.length > 1 && cuts[parts.get(last)![parts.get(last)!.length - 1]].z - cuts[parts.get(last)![0]].z < WIN / 2) {
+      parts.set(last - 1, [...(parts.get(last - 1) ?? []), ...parts.get(last)!]);
+      parts.delete(last);
+    }
+    r.idx = [];
+    for (const idx of parts.values()) runs.push({ kind: "od", flighted: true, idx });
   }
   // a run needs at least 3 mm of length and 4 cuts to be a zone, not the edge of one
   const good = runs.filter((r) => r.idx.length >= 4 && cuts[r.idx[r.idx.length - 1]].z - cuts[r.idx[0]].z >= 3);
