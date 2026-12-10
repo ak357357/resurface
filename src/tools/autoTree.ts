@@ -6,9 +6,11 @@ import { newId } from "../core/document";
 import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, Sketch3DEntity, SketchEntity } from "../core/entities";
 import type { Vec3 } from "../core/types";
 import { dot, scale, sub } from "../core/vec";
+import manifoldWasm from "manifold-3d/manifold.wasm?url";
 import { pickEdges } from "../convert/chamfers";
 import { modelProblem, type ModelCheck } from "../convert/checkModel";
 import type { PartPlan, TreeStep } from "../convert/partPlan";
+import { unionMeshes } from "../mesh/csg";
 import { meshBounds } from "../mesh/topology";
 
 const TYPE_LABEL = { revolve: "Revolve part", extrude: "Extrude part", mixed: "Mixed part (revolve + extrude)", screw: "Screw (revolve core + helical flight)" };
@@ -24,6 +26,8 @@ export async function autoTreeCommand(app: App): Promise<void> {
     const span = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
     let step = 0;
     let bodyId = "";
+    /** a flight fused into a core: the kernel can fail at this, and a mesh union then stands in */
+    let fuse: { core: string; flight: string; combine: string } | null = null;
 
     app.doc.transact("Auto tree", () => {
       const label = (text: string) => app.doc.uniqueName(`${++step}. ${text}`);
@@ -83,7 +87,9 @@ export async function autoTreeCommand(app: App): Promise<void> {
         else if (feature.type === "extrude") bodyId = body(s.name, { ...feature, joinTo: bodyId }, [bodyId]);
         else {
           const boss = body(s.name, feature);
+          const core = bodyId;
           bodyId = body("Combine", { type: "boolean", op: "union", targetId: bodyId, toolId: boss }, [bodyId, boss]);
+          if (feature.type === "sweep") fuse = { core, flight: boss, combine: bodyId };
         }
       }
     });
@@ -122,10 +128,34 @@ export async function autoTreeCommand(app: App): Promise<void> {
     app.setActiveEntity(bodyId);
     const summary = `${TYPE_LABEL[plan.type]}${plan.teeth ? `, ${plan.teeth} teeth` : ""}: ${step} steps.`;
     const notModelled = plan.notModelled ? ` ${plan.notModelled}` : chamferFailed ? " A chamfer was found but could not be built." : plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
+    /** The kernel could not fuse the flight with the core: keep them as two bodies and check a mesh union. */
+    const meshFallback = async (f: { core: string; flight: string; combine: string }, why: string) => {
+      const k = await app.getKernel();
+      const tess = async (id: string) => {
+        const t = await k.tessellate(await app.features.ensureShape(id), { linearDeflection: 0.05, angularDeflectionDeg: 10 });
+        return { positions: t.positions, indices: t.indices };
+      };
+      const union = await unionMeshes([await tess(f.core), await tess(f.flight)], manifoldWasm);
+      const check = await compute.run<ModelCheck>("checkModel", { scan: mesh.mesh, model: union.mesh });
+      const diff = (Math.abs(union.volume - plan.meshVolume) / plan.meshVolume) * 100;
+      const active = app.ui.get().activeMeshId;
+      app.doc.transact("Auto tree: separate bodies", () => {
+        app.doc.remove(f.combine);
+        app.doc.update(f.core, { visible: true });
+        app.doc.update(f.flight, { visible: true });
+      });
+      const fused = app.addMesh("Screw fused (mesh, Manifold)", union.mesh, "Manifold union of the core and the flight");
+      app.doc.update(fused.id, { visible: false });
+      app.ui.patch({ activeMeshId: active });
+      app.setActiveEntity(f.flight);
+      const verdict = check.bad ? `${check.beyond.toFixed(1)} % of the scan is more than ${check.limit.toFixed(2)} mm from the fused model (worst ${check.worst.toFixed(2)} mm): the flight or the core is wrong.` : `The fused mesh differs from the scan by ${diff.toFixed(1)} % in volume and fits within ${check.limit.toFixed(2)} mm.`;
+      app.toast(check.bad ? "error" : "info", `${summary} The kernel could not fuse the flight with the core (${why}), so they are two bodies. ${verdict} The fused mesh is in Scan data, hidden.${notModelled}`, 15000);
+    };
     try {
       const k = await app.getKernel();
       const shape = await app.features.ensureShape(bodyId);
       const info = await k.info(shape);
+      if (fuse && (info.valid === false || info.solids !== 1)) return await meshFallback(fuse, "the result is not one valid solid");
       const diff = (Math.abs((info.volume ?? 0) - plan.meshVolume) / plan.meshVolume) * 100;
       // compare the scan with the body: a volume figure alone can hide a missing hole
       const model = await k.tessellate(shape, { linearDeflection: 0.05, angularDeflectionDeg: 10 });
@@ -141,6 +171,13 @@ export async function autoTreeCommand(app: App): Promise<void> {
         app.toast(diff < 2 && !notModelled ? "success" : "info", `${summary} Volume differs from the scan by ${diff.toFixed(1)}%. ${advice}${notModelled}`, notModelled ? 10000 : undefined);
       }
     } catch (e) {
+      if (fuse) {
+        try {
+          return await meshFallback(fuse, e instanceof Error ? e.message : String(e));
+        } catch (e2) {
+          e = e2;
+        }
+      }
       app.toast("error", `${summary} The final body could not be built or checked: ${e instanceof Error ? e.message : e}${notModelled}`);
     }
   });

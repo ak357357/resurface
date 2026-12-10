@@ -104,8 +104,10 @@ export function planScrew(mesh: MeshData): PartPlan | null {
 
   // a tooth stands on the core: a run over a chamfer, a cap or a bore edge is not part of the flight
   const onCore = (a: number, b: number): boolean => {
-    for (let k = Math.max(0, a - 1); k <= Math.min(bins - 1, b + 1); k++) if (!(Math.abs(core[k] - rCore) < 0.2 * dh)) return false;
-    return true;
+    // against the core under the tooth itself: a tapered or stepped core is not one radius
+    const ref = core[Math.floor((a + b) / 2)];
+    for (let k = Math.max(0, a - 1); k <= Math.min(bins - 1, b + 1); k++) if (!(Math.abs(core[k] - ref) < 0.2 * dh)) return false;
+    return ref === ref && ref > 0.5 * rCore && ref < 1.6 * rCore;
   };
   // flight teeth in the first axial section
   const f0 = env[0], delta = Math.max(0.1, 0.1 * dh);
