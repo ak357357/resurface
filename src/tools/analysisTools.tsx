@@ -828,8 +828,12 @@ class InspectTool extends Tool<{ running: boolean; res: InspectResult | null; no
   }
 
   private async pdf() {
-    const bytes = await this.app.busy("Making the report", () => inspectionPdf(this.s.res!, this.lines(), this.app.doc.get<MeshEntity>(this.meshId)?.name ?? "Scan"));
-    if (bytes) await saveFile(bytes, "Inspection report.pdf", "application/pdf");
+    const ent = this.app.doc.get<MeshEntity>(this.meshId);
+    // the name of the scan file as it was opened (with its extension)
+    const file = ent?.source ?? ent?.name ?? "Scan";
+    const bytes = await this.app.busy("Making the report", () => inspectionPdf(this.s.res!, this.lines(), file));
+    const safe = file.replace(/\.[^.]+$/, "").replace(/[^\p{L}\p{N} ._-]/gu, "");
+    if (bytes) await saveFile(bytes, `Inspection report ${safe || "scan"}.pdf`, "application/pdf");
   }
 
   renderPanel() {
