@@ -209,6 +209,9 @@ sections and material are for you to add.
    and drafts that hardly change the volume are left out (add them with a fillet afterwards).
 3. Repeating teeth and equally spaced equal holes become one cut with a **circular pattern**.
 4. Other holes, key slots and pockets are added as cuts. Each step gets its reference plane.
+   Holes drilled across the extrude direction are cut as one **side hole** step, countersunk
+   mouths as a cone cut, and a 45° chamfer along the first or last face as a last **Chamfer** step.
+   Fillets are still left out.
 5. Each extruded boss merges into the body as one feature; there are no separate combine steps.
 
 The result is listed under **Design steps** in the model tree. Auto Tree then compares the finished

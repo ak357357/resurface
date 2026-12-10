@@ -5,6 +5,7 @@ import { newId } from "../core/document";
 import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, SketchEntity } from "../core/entities";
 import type { Vec3 } from "../core/types";
 import { dot, scale, sub } from "../core/vec";
+import { pickEdges } from "../convert/chamfers";
 import { modelProblem, type ModelCheck } from "../convert/checkModel";
 import type { PartPlan, TreeStep } from "../convert/partPlan";
 import { meshBounds } from "../mesh/topology";
@@ -79,9 +80,34 @@ export async function autoTreeCommand(app: App): Promise<void> {
       }
     });
 
+    // chamfers go last: their edges only exist once the body is built
+    let chamferFailed = false;
+    for (const c of plan.chamfers ?? []) {
+      const base = bodyId;
+      let added = "";
+      try {
+        const k = await app.getKernel();
+        const shape = await app.features.ensureShape(base);
+        const edges = pickEdges((await k.tessellate(shape, { linearDeflection: 0.05, angularDeflectionDeg: 10 })).edges, c.loops, 0.3);
+        if (!edges.length) continue;
+        app.doc.transact("Auto tree chamfer", () => {
+          app.doc.update(base, { visible: false });
+          added = app.doc.add<BodyEntity>({ id: newId("b"), kind: "body", name: app.doc.uniqueName(`${++step}. Chamfer ${c.distance.toFixed(1)}`), visible: true, feature: { type: "chamfer", baseId: base, edges, distance: c.distance }, consumes: [base], step }).id;
+        });
+        await app.features.ensureShape(added);
+        bodyId = added;
+      } catch {
+        chamferFailed = true;
+        // the kernel could not chamfer: keep the body as it was
+        app.doc.transact("Undo Auto tree chamfer", () => {
+          if (added) app.doc.remove(added);
+          app.doc.update(base, { visible: true });
+        });
+      }
+    }
     app.setActiveEntity(bodyId);
     const summary = `${TYPE_LABEL[plan.type]}${plan.teeth ? `, ${plan.teeth} teeth` : ""}: ${step} steps.`;
-    const notModelled = plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
+    const notModelled = chamferFailed ? " A chamfer was found but could not be built." : plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
     try {
       const k = await app.getKernel();
       const shape = await app.features.ensureShape(bodyId);

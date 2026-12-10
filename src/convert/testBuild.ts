@@ -2,6 +2,7 @@
 import type { OcctKernel } from "../cad/OcctKernel";
 import type { ShapeId } from "../cad/kernelTypes";
 import { extractProfiles } from "../sketch/profiles";
+import { pickEdges } from "./chamfers";
 import type { PartPlan } from "./partPlan";
 
 export function build(k: OcctKernel, plan: PartPlan): ShapeId {
@@ -19,6 +20,10 @@ export function build(k: OcctKernel, plan: PartPlan): ShapeId {
           : k.linearPattern(tool, s.pattern.axisDir, s.pattern.count, s.pattern.spacing, { fuse: true });
     if (s.mirror) body = k.boolean("cut", k.boolean("cut", body!, tool, { simplify: true }), k.mirror(tool, s.mirror), { simplify: true });
     else body = body === undefined ? tool : k.boolean(s.op === "add" ? "union" : "cut", body, tool, { simplify: true });
+  }
+  for (const c of plan.chamfers ?? []) {
+    const edges = pickEdges(k.tessellate(body!, { linearDeflection: 0.05, angularDeflectionDeg: 10 }).edges, c.loops, 0.3);
+    if (edges.length) body = k.chamfer(body!, edges, c.distance);
   }
   return body!;
 }

@@ -14,6 +14,8 @@ import { extractProfiles } from "../sketch/profiles";
 import { simplifyPolyline } from "../sketch/simplify";
 import { countersinkFinder } from "./countersink";
 import { planHoles, type Hole } from "./holes";
+import { mouthSteps } from "./mouths";
+import { findEdgeChamfers, type EdgeChamfer } from "./chamfers";
 import { findSideHoles, plugSideHoles, sideHoleSteps } from "./sideHoles";
 import { faces, frameAt, levelError, planFeatures, type FeaturePlan, type PlanHole } from "./featurePlan";
 import { cleanMesh, defaultTolerance } from "./index";
@@ -50,6 +52,8 @@ export interface PartPlan {
   meshVolume: number;
   /** countersunk hole mouths found in the scan; the tree does not cut them */
   countersinks: number;
+  /** chamfers along the outer edge of the first or last face, applied after all other steps */
+  chamfers?: EdgeChamfer[];
 }
 
 /** Countersunk mouths of the holes of a plan. Those on a turned axis are part of the revolve outline. */
@@ -622,6 +626,14 @@ function extrudeSteps(plan: FeaturePlan, spacing: number, over: Overshoot): Tree
 }
 
 /** Holes across the extrude axis; a failure here must not lose the rest of the tree. */
+function countersinkCuts(mesh: MeshData, holes: Hole[], skip?: (hole: Hole) => boolean): TreeStep[] {
+  try {
+    return mouthSteps(mesh, holes, skip);
+  } catch {
+    return [];
+  }
+}
+
 function sideHoles(input: MeshData, holes: Hole[]): TreeStep[] {
   try {
     return sideHoleSteps(input, holes);
@@ -653,7 +665,17 @@ export function planPart(scan: MeshData): PartPlan {
     if (detailed.levels.length > plain.levels.length) {
       if (levelError(mesh, plain) - levelError(mesh, detailed) < 0.01) detailed = plain;
     }
-    return { type: "extrude", teeth: 0, steps: [...extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), ...sideHoles(scan, across)], meshVolume: plan.meshVolume, countersinks: countCountersinks(mesh, plain) };
+    const cones = countersinkCuts(mesh, [...planHoles(plain), ...across]);
+    // chamfers are only read where the levels are plain: a staircase already follows the bevel
+    let chamfers: EdgeChamfer[] = [];
+    if (detailed.levels.length === plain.levels.length) {
+      try {
+        chamfers = findEdgeChamfers(mesh, detailed);
+      } catch {
+        /* no chamfers: the tree stays as planned */
+      }
+    }
+    return { type: "extrude", chamfers, teeth: 0, steps: [...extrudeSteps(detailed, spacing, overshootFor(mesh, detailed)), ...sideHoles(scan, across), ...cones], meshVolume: plan.meshVolume, countersinks: Math.max(0, countCountersinks(mesh, plain) - cones.length) };
   };
   // many stacked faces with much that does not turn about one axis: a crankshaft, built level by level
   if (score < (plan.stacked ? 0.6 : 0.4)) return extrude();
@@ -755,12 +777,16 @@ export function planPart(scan: MeshData): PartPlan {
     steps.push({ op: "cut", name: concentric(middle(p.loop.points)) ? "Cut bore and key slot" : "Cut pocket", frame: frameAt(plan, p.from), sketch: outlineSketch([p.loop], spacing, 0.08), feature: { type: "extrude", distance: p.to - p.from } });
 
   steps.push(...sideHoles(scan, across));
+  // mouths of holes beside the turned axis (those on it are part of the revolve outline)
+  const offAxis = (h: Hole) => Math.hypot(dot(h.center, plan.frame.xAxis) - center[0], dot(h.center, plan.frame.yAxis) - center[1]) > 1;
+  const cones = countersinkCuts(mesh, [...planHoles(plan).filter(offAxis), ...across]);
+  steps.push(...cones);
   return {
     type: steps.length === 1 && score > 0.85 ? "revolve" : "mixed",
     axis: { origin: axisAt(0), dir: zAxis, length: zMax - zMin },
     teeth: zones.reduce((m, z) => Math.max(m, z.count), 0),
     steps,
     meshVolume: plan.meshVolume,
-    countersinks: countCountersinks(mesh, plan, center),
+    countersinks: Math.max(0, countCountersinks(mesh, plan, center) - cones.length),
   };
 }

@@ -4,7 +4,7 @@ import { OcctKernel } from "../cad/OcctKernel";
 import { loadOcct } from "../cad/occt/loadOcct";
 import type { Frame, Loop2D, Vec2 } from "../core/types";
 import { planPart, type PartPlan } from "./partPlan";
-import { stlOf } from "./testShapes";
+import { stlOf, TEST_SHAPES } from "./testShapes";
 import { planFeatures } from "./featurePlan";
 import { findSideHoles, plugSideHoles, sideHoleSteps } from "./sideHoles";
 
@@ -59,6 +59,33 @@ describe("planPart", () => {
     expect(Math.abs(Math.abs(steps[0].frame.zAxis[1]) - 1)).toBeLessThan(0.01);
     const Z: [number, number, number] = [0, 0, 1];
     expect(planFeatures(plugSideHoles(mesh, side), Z).levels.length).toBeLessThan(planFeatures(mesh, Z).levels.length);
+  }, 120000);
+
+  it("cuts the countersink of a hole as a cone", () => {
+    const part = TEST_SHAPES.countersink(k);
+    const plan = check(part, "extrude");
+    expect(plan.steps.filter((st) => /countersink/.test(st.name))).toHaveLength(1);
+    expect(plan.countersinks).toBe(0);
+  }, 120000);
+
+  it("finds the chamfer round the top edge of a plate and rebuilds it", () => {
+    const plate = k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [60, 0], [60, 40], [0, 40]])] }, distance: 12 });
+    const edges = k.tessellate(plate, { linearDeflection: 0.05, angularDeflectionDeg: 10 }).edges
+      .filter((e) => e.points.length >= 6 && Array.from({ length: e.points.length / 3 }, (_, i) => e.points[3 * i + 2]).every((z) => Math.abs(z - 12) < 1e-3))
+      .map((e) => e.id);
+    expect(edges).toHaveLength(4);
+    const part = k.chamfer(plate, edges, 1.5);
+    const plan = check(part, "extrude");
+    // the plate is planned along X, so the chamfer shows on both end faces
+    expect(plan.chamfers!.length).toBeGreaterThan(0);
+    for (const c of plan.chamfers!) expect(Math.abs(c.distance - 1.5)).toBeLessThan(0.25);
+    // the two end chamfers are 0.3 % of the volume: rebuilt with them the error is far smaller
+    expect(Math.abs(rebuild(plan) - k.info(part).volume!) / k.info(part).volume!).toBeLessThan(0.0012);
+  }, 120000);
+
+  it("sees no chamfer on a plain plate", () => {
+    const plan = planPart(stlOf(k, k.extrude({ frame: XY(0), profile: { loops: [poly([[0, 0], [60, 0], [60, 40], [0, 40]])] }, distance: 12 }), 0.02, 6));
+    expect(plan.chamfers ?? []).toHaveLength(0);
   }, 120000);
 
   it("patterns a row of holes", () => {

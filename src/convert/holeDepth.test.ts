@@ -77,7 +77,10 @@ describe("countersinks", () => {
     expect(holeNote(h)).toMatch(/^C'sink Ø1[56](\.\d)? × (8[789]|9[0123])°$/);
     expect(holeCsv(holes, [])).toContain("Note");
     expect(holeCsv(holes, [])).toContain(holeNote(h));
-    expect(planPart(mesh).countersinks).toBe(1);
+    // the tree cuts the cone itself now, so nothing is left unmodelled
+    const plan = planPart(mesh);
+    expect(plan.countersinks).toBe(0);
+    expect(plan.steps.filter((st) => /countersink/.test(st.name))).toHaveLength(1);
   }, 120000);
 
   it("reads the drill size when the countersink reaches past the middle of a thin plate", async () => {
