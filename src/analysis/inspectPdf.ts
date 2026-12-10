@@ -26,32 +26,48 @@ export async function inspectionPdf(r: InspectResult, lines: InspectLine[], titl
   doc.text(`Part: ${title}`, M, 22);
   doc.text(`Date: ${new Date().toISOString().slice(0, 10)}     Length: ${r.length.toFixed(2)} mm     Axis found by fitting the scan`, M, 27);
 
-  // drawing: outer silhouette with a balloon at each zone
-  const dx = M + 4, dw = W - 2 * M - 8, dy = 58, dh = 28;
-  const rmax = Math.max(...r.silhouette.map((p) => p.r), 1);
-  const sx = dw / r.length, sy = Math.min(sx * 1.0, (dh / 2) / rmax * 1.0);
-  const X = (z: number) => dx + z * sx;
-  doc.setDrawColor(60).setLineWidth(0.25);
-  doc.setLineDashPattern([2, 1], 0).line(dx - 2, dy, dx + dw + 2, dy).setLineDashPattern([], 0);
-  for (let i = 1; i < r.silhouette.length; i++) {
-    const a = r.silhouette[i - 1], b = r.silhouette[i];
-    doc.line(X(a.z), dy - a.r * sy, X(b.z), dy - b.r * sy);
-    doc.line(X(a.z), dy + a.r * sy, X(b.z), dy + b.r * sy);
-  }
+  // drawing: the side view of the scan, in rows so that it can be drawn big; a balloon at each zone
+  const rowLen = 330, rows = Math.max(1, Math.ceil(r.length / rowLen));
+  const dx = M + 4, dw = W - 2 * M - 8;
+  const sc = dw / Math.min(rowLen, r.length);
+  const rmax = Math.max(...r.outline.map((p) => Math.max(Math.abs(p.top), Math.abs(p.bot))), 1);
+  const rowH = Math.max(2 * rmax * sc + 14, 24);
+  let dy0 = 36;
   doc.setFontSize(7);
-  lines.forEach((l, i) => {
-    const z = l.zone;
-    const x = X((z.z0 + z.z1) / 2);
-    const y = 36 + (i % 3) * 5.5;
-    doc.setDrawColor(150).setLineWidth(0.15).line(x, y + 2.2, x, dy - (z.kind === "root" || !z.flighted ? z.diameter / 2 : z.diameter / 2) * sy);
-    doc.setDrawColor(30).setLineWidth(0.25).circle(x, y, 2.2);
-    doc.text(String(z.id), x, y + 0.9, { align: "center" });
-  });
+  for (let k = 0; k < rows; k++) {
+    const a0 = k * rowLen, a1 = Math.min(r.length, a0 + rowLen), cy = dy0 + 7 + rmax * sc;
+    const X = (z: number) => dx + (z - a0) * sc;
+    doc.setDrawColor(150).setLineWidth(0.1).setLineDashPattern([2, 1], 0).line(dx - 2, cy, X(a1) + 2, cy).setLineDashPattern([], 0);
+    doc.setDrawColor(40).setLineWidth(0.2);
+    const seg = r.outline.filter((p) => p.z >= a0 - 1 && p.z <= a1 + 1);
+    for (let i = 1; i < seg.length; i++) {
+      const p = seg[i - 1], q = seg[i];
+      if (q.z - p.z > 3) continue;
+      doc.line(X(p.z), cy - p.top * sc, X(q.z), cy - q.top * sc);
+      doc.line(X(p.z), cy - p.bot * sc, X(q.z), cy - q.bot * sc);
+    }
+    if (seg.length) {
+      const f = seg[0], l = seg[seg.length - 1];
+      doc.line(X(f.z), cy - f.top * sc, X(f.z), cy - f.bot * sc);
+      doc.line(X(l.z), cy - l.top * sc, X(l.z), cy - l.bot * sc);
+    }
+    doc.setTextColor(120).text(`${a0.toFixed(0)} - ${a1.toFixed(0)} mm`, dx - 2, dy0 + 2).setTextColor(0);
+    lines.forEach((l, i) => {
+      const z = l.zone, zm = (Math.max(z.z0, a0) + Math.min(z.z1, a1)) / 2;
+      if (z.z1 < a0 || z.z0 > a1) return;
+      const x = X(zm), y = dy0 + 3 + (i % 3) * 5;
+      doc.setDrawColor(150).setLineWidth(0.12).line(x, y + 2.2, x, cy - (z.diameter / 2) * sc);
+      doc.setDrawColor(30).setLineWidth(0.25).setFillColor(255, 255, 255).circle(x, y, 2.2, "FD");
+      doc.text(String(z.id), x, y + 0.9, { align: "center" });
+    });
+    dy0 += rowH;
+  }
+  const dy = dy0 - rowH, dh = rowH;
 
   // table
   const cols = [M, M + 8, M + 62, M + 80, M + 97, M + 112, M + 130, M + 150, M + 170];
   const head = ["#", "Feature", "Nominal", "Measured", "Dev.", "Roundness", "Straight.", "From-to mm", "Result"];
-  let y = dy + dh + 10;
+  let y = dy0 + 4;
   doc.setFontSize(8).setFont("helvetica", "bold").setFillColor(230, 230, 230);
   doc.rect(M, y - 4, W - 2 * M, 6, "F");
   head.forEach((h, i) => doc.text(h, cols[i], y));

@@ -41,6 +41,8 @@ export interface InspectResult {
   zones: InspectZone[];
   /** the outer radius along the axis, for a drawing */
   silhouette: { z: number; r: number }[];
+  /** the side view of the scan: highest and lowest point across the axis at each position, for a drawing */
+  outline: { z: number; top: number; bot: number }[];
   /** how the numbers were found, for the report */
   notes: string[];
 }
@@ -308,6 +310,7 @@ export function inspectDiameters(mesh: MeshData, opts: { step?: number; axis?: A
     length,
     zones,
     silhouette,
+    outline: sideOutline(mesh, f, zMin, zMax),
     notes: [
       `Cut across the axis every ${step.toFixed(2)} mm (${cuts.length} cuts); a circle is fitted to the outline of each cut.`,
       "Diameter: median over the cuts of a zone, the first and last millimetre of a zone left out; spread: standard deviation over those cuts.",
@@ -315,4 +318,22 @@ export function inspectDiameters(mesh: MeshData, opts: { step?: number; axis?: A
       "These figures are as good as the scan: the scanner's own accuracy and any scale error are not included.",
     ],
   };
+}
+
+/** Side view of the scan in the plane of the axis and x0, in 0.5 mm steps. */
+function sideOutline(mesh: MeshData, f: AxisFrame, zMin: number, zMax: number): { z: number; top: number; bot: number }[] {
+  const bin = 0.5, n = Math.max(1, Math.ceil((zMax - zMin) / bin));
+  const top = new Float64Array(n).fill(-Infinity), bot = new Float64Array(n).fill(Infinity);
+  const P = mesh.positions;
+  for (let i = 0; i < P.length; i += 3) {
+    const x = P[i] - f.O[0], y = P[i + 1] - f.O[1], w = P[i + 2] - f.O[2];
+    const z = x * f.axis[0] + y * f.axis[1] + w * f.axis[2] - zMin;
+    const b = Math.min(n - 1, Math.max(0, Math.floor(z / bin)));
+    const u = x * f.x0[0] + y * f.x0[1] + w * f.x0[2];
+    if (u > top[b]) top[b] = u;
+    if (u < bot[b]) bot[b] = u;
+  }
+  const out: { z: number; top: number; bot: number }[] = [];
+  for (let b = 0; b < n; b++) if (top[b] > -Infinity) out.push({ z: (b + 0.5) * bin, top: top[b], bot: bot[b] });
+  return out;
 }
