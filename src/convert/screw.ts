@@ -1,0 +1,184 @@
+/**
+ * Feeder screws and other parts with one helical flight round a turned core. The core is the
+ * smallest radius at each height over all angles (a flight is absent at some angle, so it drops
+ * out); the flight is one axial cross-section, measured at one angle, swept along a helix. The
+ * axis, pitch and hand come from the kinematic helix fit.
+ */
+import type { HelixParams } from "../cad/helix";
+import type { MeshData, Vec2, Vec3 } from "../core/types";
+import { add, cross, dot, normalize, scale, sub } from "../core/vec";
+import { detectHelix } from "../fit/helix";
+import { sectionMesh } from "../mesh/section";
+import { addLine, addPoint, createSketch, ensureOrigin, type Sketch } from "../sketch/model";
+import { simplifyPolyline } from "../sketch/simplify";
+import type { PartPlan, TreeStep } from "./partPlan";
+
+const PLANES = 18;
+/** First section angle: off the mesh's own axis-aligned edges. */
+const A0 = 0.0137;
+
+function polygonSketch(points: Vec2[]): Sketch {
+  const sketch = createSketch();
+  ensureOrigin(sketch);
+  const ids = points.map((p) => addPoint(sketch, p));
+  ids.forEach((id, i) => addLine(sketch, id, ids[(i + 1) % ids.length]));
+  return sketch;
+}
+
+const median = (v: number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+
+/** A screw with a helical flight as core revolve + flight sweep, or null when the part is not one. */
+export function planScrew(mesh: MeshData): PartPlan | null {
+  let h;
+  try {
+    h = detectHelix(mesh);
+  } catch {
+    return null;
+  }
+  const axis = normalize(h.axis);
+  const O = h.origin;
+  const x0 = normalize(cross(Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], axis));
+  const y0 = cross(axis, x0);
+  const P = mesh.positions, I = mesh.indices;
+  let zMin = Infinity, zMax = -Infinity, vol = 0;
+  for (let i = 0; i < P.length; i += 3) {
+    const z = (P[i] - O[0]) * axis[0] + (P[i + 1] - O[1]) * axis[1] + (P[i + 2] - O[2]) * axis[2];
+    zMin = Math.min(zMin, z);
+    zMax = Math.max(zMax, z);
+  }
+  for (let t = 0; t < I.length; t += 3) {
+    const a: Vec3 = [P[3 * I[t]], P[3 * I[t] + 1], P[3 * I[t] + 2]], b: Vec3 = [P[3 * I[t + 1]], P[3 * I[t + 1] + 1], P[3 * I[t + 1] + 2]], c: Vec3 = [P[3 * I[t + 2]], P[3 * I[t + 2] + 1], P[3 * I[t + 2] + 2]];
+    vol += dot(a, cross(b, c));
+  }
+  const length = zMax - zMin, pitch = h.pitch;
+  if (!(pitch > 0) || length < 2.5 * pitch) return null;
+
+  const cell = Math.max(0.03, Math.min(0.15, pitch / 120));
+  const bins = Math.ceil(length / cell);
+  const zAt = (j: number) => zMin + (j + 0.5) * cell;
+  // largest radius at each height, on both sides of each of PLANES axial sections
+  const env: Float32Array[] = [];
+  for (let k = 0; k < PLANES; k++) {
+    const a = A0 + (Math.PI * k) / PLANES;
+    const e = add(scale(x0, Math.cos(a)), scale(y0, Math.sin(a)));
+    const right = new Float32Array(bins).fill(-Infinity), left = new Float32Array(bins).fill(-Infinity);
+    for (const pl of sectionMesh(mesh, { kind: "plane", origin: O, normal: cross(axis, e) })) {
+      if (!pl.closed) continue;
+      const pts = pl.points.map((p): Vec2 => [dot(sub(p, O), e), dot(sub(p, O), axis)]);
+      pts.forEach((p, i) => {
+        const q = pts[(i + 1) % pts.length];
+        const lo = Math.min(p[1], q[1]), hi = Math.max(p[1], q[1]);
+        if (!(hi > lo)) return;
+        for (let j = Math.max(0, Math.ceil((lo - zMin) / cell - 0.5)); j < bins; j++) {
+          const z = zAt(j);
+          if (z >= hi) break;
+          if (z < lo) continue;
+          const u = p[0] + ((q[0] - p[0]) * (z - p[1])) / (q[1] - p[1]);
+          if (u > right[j]) right[j] = u;
+          if (-u > left[j]) left[j] = -u;
+        }
+      });
+    }
+    env.push(right, left);
+  }
+  const core = new Float32Array(bins).fill(NaN), top = new Float32Array(bins).fill(NaN);
+  for (let j = 0; j < bins; j++) {
+    let lo = Infinity, hi = -Infinity;
+    for (const f of env) {
+      if (f[j] === -Infinity) continue;
+      lo = Math.min(lo, f[j]);
+      hi = Math.max(hi, f[j]);
+    }
+    if (hi > -Infinity) {
+      core[j] = lo;
+      top[j] = hi;
+    }
+  }
+  const centre = Array.from(core.subarray(Math.floor(bins * 0.2), Math.ceil(bins * 0.8))).filter((v) => v === v);
+  if (centre.length < 10) return null;
+  const rCore = median(centre);
+  const rOuter = Math.max(...Array.from(top).filter((v) => v === v));
+  const dh = rOuter - rCore;
+  // thread-sized relief (a bolt) is left to the revolve; a feeder flight stands well proud
+  if (!(dh >= Math.max(0.8, 0.2 * rOuter)) || !(rCore > 0.5)) return null;
+
+  // flight teeth in the first axial section
+  const f0 = env[0], delta = Math.max(0.1, 0.1 * dh);
+  const runs: { a: number; b: number }[] = [];
+  for (let j = 0; j < bins; j++) {
+    if (!(f0[j] - core[j] > delta)) continue;
+    let b = j;
+    while (b + 1 < bins && f0[b + 1] - core[b + 1] > delta) b++;
+    if (j > 0 && b < bins - 1 && (b - j + 1) * cell <= 0.95 * pitch && b - j >= 2) runs.push({ a: j, b });
+    j = b;
+  }
+  if (runs.length < 2) return null;
+  const centres = runs.map((r) => zMin + ((r.a + r.b + 1) / 2) * cell);
+  const gaps = centres.slice(1).map((c, i) => c - centres[i]);
+  // one start: neighbouring teeth are one pitch apart
+  if (Math.abs(median(gaps) - pitch) > 0.06 * pitch) return null;
+  const mid = (zMin + zMax) / 2;
+  const tooth = runs[centres.reduce((best, c, i) => (Math.abs(c - mid) < Math.abs(centres[best] - mid) ? i : best), 0)];
+  const zc = zMin + ((tooth.a + tooth.b + 1) / 2) * cell;
+  const width = (tooth.b - tooth.a + 1) * cell;
+  const rLocal = median(Array.from(core.subarray(Math.max(0, tooth.a - 3), Math.min(bins, tooth.b + 4))).filter((v) => v === v));
+  const base = rLocal - Math.min(0.5, 0.2 * rLocal);
+  const outline: Vec2[] = [[base, zAt(tooth.a) - zc]];
+  for (let j = tooth.a; j <= tooth.b; j++) outline.push([f0[j], zAt(j) - zc]);
+  outline.push([base, zAt(tooth.b) - zc]);
+  const toothPoly = simplifyPolyline(outline, Math.max(0.03, cell * 0.8));
+
+  // where the flight starts and ends: the lowest and highest tooth over all section angles. Each
+  // tooth sits on the helix, so the lowest one is the start (to within half a section step).
+  const sgn = h.leftHand ? -1 : 1;
+  const angleOf = (i: number) => A0 + (Math.PI * (i >> 1)) / PLANES + (i & 1 ? Math.PI : 0);
+  let lowest: { z: number; angle: number } | null = null, highest: { z: number; angle: number } | null = null;
+  env.forEach((f, i) => {
+    for (let j = 1; j < bins - 1; j++) {
+      if (!(f[j] - core[j] > delta)) continue;
+      let b = j;
+      while (b + 1 < bins && f[b + 1] - core[b + 1] > delta) b++;
+      if (b < bins - 1 && b - j >= 2 && (b - j + 1) * cell <= 0.95 * pitch) {
+        const z = zMin + ((j + b + 1) / 2) * cell, angle = angleOf(i);
+        if (!lowest || z < lowest.z) lowest = { z, angle };
+        if (!highest || z > highest.z) highest = { z, angle };
+      }
+      j = b;
+    }
+  });
+  if (!lowest || !highest) return null;
+  const first = lowest as { z: number; angle: number }, end = highest as { z: number; angle: number };
+  const half = (0.5 * pitch) / (2 * PLANES);
+  const zStart = first.z - half, zEnd = end.z + half;
+  const turns = (zEnd - zStart) / pitch;
+  if (!(turns >= 1)) return null;
+  const phase = first.angle - sgn * Math.PI / (2 * PLANES) - A0;
+  const eStart = add(scale(x0, Math.cos(A0 + phase)), scale(y0, Math.sin(A0 + phase)));
+  const helix: HelixParams = { origin: add(O, scale(axis, zStart)), axis, radius: rLocal, pitch, turns, leftHand: h.leftHand, xDir: eStart };
+
+  // the core: smallest radius at each height
+  const profile: Vec2[] = [];
+  for (let j = 0; j < bins; j++) if (core[j] === core[j]) profile.push([core[j], zAt(j)]);
+  profile[0] = [profile[0][0], zMin];
+  profile[profile.length - 1] = [profile[profile.length - 1][0], zMax];
+  const outer = simplifyPolyline(profile, 0.08);
+  const coreSketch = polygonSketch([[0, zMin], ...outer, [0, zMax]]);
+
+  const steps: TreeStep[] = [
+    {
+      op: "add",
+      name: "Revolve shaft core",
+      frame: { origin: O, xAxis: x0, yAxis: axis, zAxis: cross(x0, axis) },
+      sketch: coreSketch,
+      feature: { type: "revolve", axisOrigin: O, axisDir: axis },
+    },
+    {
+      op: "add",
+      name: `Helical flight, pitch ${pitch.toFixed(2)} ${h.leftHand ? "left" : "right"} hand`,
+      frame: { origin: helix.origin, xAxis: eStart, yAxis: axis, zAxis: cross(eStart, axis) },
+      sketch: polygonSketch(toothPoly),
+      feature: { type: "sweep", helix },
+    },
+  ];
+  return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps, meshVolume: Math.abs(vol / 6), countersinks: 0 };
+}

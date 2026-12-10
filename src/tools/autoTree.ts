@@ -1,8 +1,9 @@
 /** Auto Tree: turn a part plan into numbered, editable planes, sketches and features. */
 import type { App } from "../app/App";
 import { compute } from "../app/compute";
+import { helixPoints } from "../cad/helix";
 import { newId } from "../core/document";
-import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, SketchEntity } from "../core/entities";
+import type { BodyEntity, FeatureDef, PrimitiveEntity, RefLineEntity, Sketch3DEntity, SketchEntity } from "../core/entities";
 import type { Vec3 } from "../core/types";
 import { dot, scale, sub } from "../core/vec";
 import { pickEdges } from "../convert/chamfers";
@@ -10,7 +11,7 @@ import { modelProblem, type ModelCheck } from "../convert/checkModel";
 import type { PartPlan, TreeStep } from "../convert/partPlan";
 import { meshBounds } from "../mesh/topology";
 
-const TYPE_LABEL = { revolve: "Revolve part", extrude: "Extrude part", mixed: "Mixed part (revolve + extrude)" };
+const TYPE_LABEL = { revolve: "Revolve part", extrude: "Extrude part", mixed: "Mixed part (revolve + extrude)", screw: "Screw (revolve core + helical flight)" };
 
 export async function autoTreeCommand(app: App): Promise<void> {
   const mesh = app.activeMesh();
@@ -52,10 +53,17 @@ export async function autoTreeCommand(app: App): Promise<void> {
       for (const s of plan.steps) {
         plane(s);
         const sketchId = app.doc.add<SketchEntity>({ id: newId("s"), kind: "sketch", name: label(`Sketch - ${s.name}`), visible: false, frame: s.frame, sketch: s.sketch, sections: [], step }).id;
-        const feature: FeatureDef =
-          s.feature.type === "extrude"
-            ? { type: "extrude", sketchId, distance: s.feature.distance, distance2: 0, solid: true, draftDeg: s.feature.draftDeg }
-            : { type: "revolve", sketchId, axisOrigin: s.feature.axisOrigin, axisDir: s.feature.axisDir, angleDeg: 360, solid: true };
+        let feature: FeatureDef;
+        if (s.feature.type === "sweep") {
+          // the flight profile is swept along a helix curve made for it
+          const hx = s.feature.helix;
+          const pathId = app.doc.add<Sketch3DEntity>({ id: newId("s3"), kind: "sketch3d", name: label(`Helix R${hx.radius.toFixed(2)} P${hx.pitch.toFixed(2)} T${hx.turns.toFixed(1)} ${hx.leftHand ? "LH" : "RH"}`), visible: true, curves: [{ points: helixPoints(hx), closed: false }], meshId: mesh.id, helix: true, step }).id;
+          feature = { type: "sweep", pathId, curve: 0, sketchId, diameter: 0 };
+        } else
+          feature =
+            s.feature.type === "extrude"
+              ? { type: "extrude", sketchId, distance: s.feature.distance, distance2: 0, solid: true, draftDeg: s.feature.draftDeg }
+              : { type: "revolve", sketchId, axisOrigin: s.feature.axisOrigin, axisDir: s.feature.axisDir, angleDeg: 360, solid: true };
         if (s.pattern) {
           const { count, axisOrigin, axisDir, spacing } = s.pattern;
           const tool = body("Tool", feature);

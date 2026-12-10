@@ -13,7 +13,7 @@ import { addLine, addPoint, createSketch, ensureOrigin, findNearest } from "../s
 import { simplifyPolyline } from "../sketch/simplify";
 import { forAnalysis } from "./analysisMesh";
 import { inside, roundLoop } from "./featurePlan";
-import type { TreeStep } from "./partPlan";
+import type { SolidFeature, TreeStep } from "./partPlan";
 import { levelSketch } from "./treeSketch";
 
 /** The selected triangles: centres, outward normals, areas and corner points. */
@@ -31,6 +31,7 @@ export interface WizardOptions {
 }
 
 export interface WizardResult extends TreeStep {
+  feature: SolidFeature;
   info: [string, string][];
 }
 

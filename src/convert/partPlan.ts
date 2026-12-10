@@ -2,6 +2,7 @@
  * Decide how a part was made (turned, extruded or both), find repeating features, and describe a
  * short feature tree: one revolve or a few extrudes, then cuts, with circular patterns.
  */
+import type { HelixParams } from "../cad/helix";
 import type { Frame, MeshData, Vec2, Vec3 } from "../core/types";
 import { add, cross, dot, normalize, scale, sub } from "../core/vec";
 import { fitCircle2D } from "../fit/fit2d";
@@ -14,6 +15,7 @@ import { extractProfiles } from "../sketch/profiles";
 import { simplifyPolyline } from "../sketch/simplify";
 import { countersinkFinder } from "./countersink";
 import { planHoles, type Hole } from "./holes";
+import { planScrew } from "./screw";
 import { mouthSteps } from "./mouths";
 import { findEdgeChamfers, type EdgeChamfer } from "./chamfers";
 import { findSideHoles, plugSideHoles, sideHoleSteps } from "./sideHoles";
@@ -21,7 +23,7 @@ import { faces, frameAt, levelError, planFeatures, type FeaturePlan, type PlanHo
 import { cleanMesh, defaultTolerance } from "./index";
 import { draftDeg, holeGroups, holeSketch, levelSketch, planSpacing } from "./treeSketch";
 
-export type PartType = "revolve" | "extrude" | "mixed";
+export type PartType = "revolve" | "extrude" | "mixed" | "screw";
 
 export interface Pattern {
   count: number;
@@ -31,12 +33,16 @@ export interface Pattern {
   spacing?: number;
 }
 
+export type SolidFeature = { type: "extrude"; distance: number; draftDeg?: number } | { type: "revolve"; axisOrigin: Vec3; axisDir: Vec3 };
+/** the sketch is swept along this helix (its start point is on the profile plane) */
+export type SweepFeature = { type: "sweep"; helix: HelixParams };
+
 export interface TreeStep {
   op: "add" | "cut";
   name: string;
   frame: Frame;
   sketch: Sketch;
-  feature: { type: "extrude"; distance: number; draftDeg?: number } | { type: "revolve"; axisOrigin: Vec3; axisDir: Vec3 };
+  feature: SolidFeature | SweepFeature;
   pattern?: Pattern;
   /** the tool is mirrored about this plane and both halves are used */
   mirror?: { origin: Vec3; normal: Vec3 };
@@ -643,6 +649,9 @@ function sideHoles(input: MeshData, holes: Hole[]): TreeStep[] {
 }
 
 export function planPart(scan: MeshData): PartPlan {
+  // a helical flight round a turned core (feeder screw) is its own kind of part
+  const screw = planScrew(scan);
+  if (screw) return screw;
   // holes across the part are cut last: planned on the scan with them closed
   const first = planFeatures(scan);
   let across: Hole[] = [];

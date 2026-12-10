@@ -213,6 +213,11 @@ sections and material are for you to add.
    mouths as a cone cut, and a 45° chamfer along the first or last face as a last **Chamfer** step.
    Fillets are still left out.
 5. Each extruded boss merges into the body as one feature; there are no separate combine steps.
+6. A **feeder screw** (a shaft with one helical flight standing well proud of the core) becomes a
+   revolve of the core plus one flight section swept along a helix: pitch and hand come from the
+   helix fit, the flight section is measured from an axial cut, and the start and end of the
+   flight from the teeth seen at all angles. One-start flights on a solid core only; a bore, a
+   second start, or a flight whose section changes along its length are not modelled.
 
 The result is listed under **Design steps** in the model tree. Auto Tree then compares the finished
 body with the scan: if parts of the scan are far from it, or it fell into separate solids, you get an
