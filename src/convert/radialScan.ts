@@ -186,19 +186,24 @@ function snapPlateaus(sections: { z: number; r: number[] }[]): void {
       const near = s.r.filter((v) => Math.abs(v - ref) <= band);
       return near.length >= 3 ? median(near) : null;
     });
-    // smooth along z over five sections, only across sections with a level
-    const smooth = level.map((v, i) => {
-      if (v === null) return null;
-      const w: number[] = [];
-      for (let j = Math.max(0, i - 2); j <= Math.min(level.length - 1, i + 2); j++) {
-        const lj = level[j];
-        if (lj !== null && Math.abs(lj - v) < 0.4 && Math.abs(sections[j].z - sections[i].z) < 12) w.push(lj);
-      }
-      return median(w);
+    // zones of one diameter along z: sections whose level stays within 0.3 mm of the zone so far
+    const zone = new Array<number>(sections.length).fill(-1);
+    const members: number[][] = [];
+    level.forEach((v, i) => {
+      if (v === null) return;
+      const last = members[members.length - 1];
+      if (last && zone[i - 1] >= 0 && Math.abs(median(last.map((j) => level[j] as number)) - v) < 0.3 && sections[i].z - sections[i - 1].z < 12) (last.push(i), (zone[i] = members.length - 1));
+      else (members.push([i]), (zone[i] = members.length - 1));
+    });
+    // the diameter of each zone, to 0.5 mm if it is within 0.12 of that, else to 0.1 mm
+    const nominal = members.map((m) => {
+      const d = 2 * median(m.map((j) => level[j] as number));
+      const half = Math.round(d * 2) / 2;
+      return (Math.abs(d - half) <= 0.12 ? half : Math.round(d * 10) / 10) / 2;
     });
     sections.forEach((s, i) => {
-      const t = smooth[i];
-      if (t === null) return;
+      if (zone[i] < 0 || members[zone[i]].length < 3) return;
+      const t = nominal[zone[i]];
       const ref = side === "tip" ? Math.max(...s.r) : Math.min(...s.r);
       s.r = s.r.map((v) => (Math.abs(v - ref) <= band ? t : v));
     });
@@ -225,16 +230,16 @@ export function radialLoftOf(mesh: MeshData, frame0: AxisFrame, zMin: number, zM
     if (!outline.has(z)) outline.set(z, radiiAt(mesh, f, z, fine, 0));
     return outline.get(z)!;
   };
-  // turn of the outline from section a to section b, in fine steps (parabolic), within a quarter turn
-  const shiftOf = (a: number[], b: number[]): number => {
+  // turn of the outline from section a to section b, in fine steps (parabolic), searched within +-win of centre
+  const shiftOf = (a: number[], b: number[], centre: number, win: number): number => {
     const cost = (s: number) => {
       let c = 0;
       for (let i = 0; i < FINE; i += 2) c += Math.abs(b[(((i + s) % FINE) + FINE) % FINE] - a[i]);
       return c;
     };
-    let best = 0, bc = Infinity;
+    let best = Math.round(centre), bc = Infinity;
     const cs = new Map<number, number>();
-    for (let s = -FINE / 4; s <= FINE / 4; s++) {
+    for (let s = Math.round(centre) - win; s <= Math.round(centre) + win; s++) {
       const c = cost(s);
       cs.set(s, c);
       if (c < bc) (bc = c), (best = s);
@@ -272,8 +277,33 @@ export function radialLoftOf(mesh: MeshData, frame0: AxisFrame, zMin: number, zM
   }
   if (list.length < 3) return null;
   // phase of each section: the turns between neighbours added up
+  // The angles follow the flight, whose turn from section to section is found from the outlines. Where
+  // there is no flight to see (a gap in the flight, or the plain shaft) the turn goes on at the last rate;
+  // after such a gap the outline is compared with the last one that showed a flight.
   const phase: number[] = [0];
-  for (let i = 1; i < list.length; i++) phase.push(phase[i - 1] + ((shiftOf(list[i - 1].r, list[i].r) * TWO) / FINE) * (list[i].z - list[i - 1].z > 0.5 * dz ? 1 : 0));
+  const relief = (r: number[]) => Math.max(...r) - Math.min(...r);
+  let lastRel = -1, rate = 0; // rate: fine steps per mm
+  for (let i = 1; i < list.length; i++) {
+    const shows = relief(list[i].r) > 3;
+    if (lastRel < 0) {
+      phase.push(0);
+      if (shows) lastRel = i;
+      continue;
+    }
+    const dzi = list[i].z - list[lastRel].z;
+    if (list[i].z - list[i - 1].z <= 0.5 * dz && i - 1 === lastRel) {
+      // the second section of a step: no turn between them
+      phase.push(phase[i - 1]);
+      continue;
+    }
+    if (shows) {
+      const centre = rate * dzi, win = rate === 0 ? FINE / 4 : Math.max(8, Math.min(FINE / 4, Math.round(0.35 * Math.abs(centre)) + 8));
+      const sh = shiftOf(list[lastRel].r, list[i].r, centre, win);
+      phase.push(phase[lastRel] + (sh * TWO) / FINE);
+      if (dzi > 0.5 * dz && dzi < 40) rate = sh / dzi;
+      lastRel = i;
+    } else phase.push(phase[lastRel] + (rate * dzi * TWO) / FINE);
+  }
   const gridAngles = withCorners(mesh, f, list.map((l) => l.z), phase, angles);
   const sampled = list.map((s, i) => radiiAt(mesh, f, s.z, gridAngles, phase[i]) ?? new Array<number>(gridAngles.length).fill(s.r[0]));
   const sections = list.map((s, i) => ({ z: s.z, r: sampled[i].map((v) => Math.max(v, 0.2)), phase: phase[i] }));
