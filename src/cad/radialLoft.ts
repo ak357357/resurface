@@ -15,9 +15,8 @@ export interface RadialLoft {
   xDir: Vec3;
   /** the angles (0 to 2π, ascending) the radii r of each section are taken at */
   angles: number[];
-  sections: { z: number; r: number[] }[];
-  /** the angles turn with z, in rad per mm (the lead of the flight), so a point stays on the flight */
-  twist?: number;
+  /** phase: how far the angles are turned in this section, following the flight (its pitch may change) */
+  sections: { z: number; r: number[]; phase?: number }[];
 }
 
 const polygon = (pts: Vec2[]): Loop2D => pts.map((a, i) => ({ type: "line", a, b: pts[(i + 1) % pts.length] }));
@@ -33,5 +32,5 @@ export function radialPoints(r: number[], angles: number[], phase = 0): Vec2[] {
 
 /** The loft sections for the kernel. */
 export function radialSections(rl: RadialLoft): Extract<LoftArgs["sections"], unknown[]> {
-  return rl.sections.map((s) => ({ frame: radialFrame(rl, s.z), profile: { loops: [polygon(radialPoints(s.r, rl.angles, (rl.twist ?? 0) * s.z))] } }));
+  return rl.sections.map((s) => ({ frame: radialFrame(rl, s.z), profile: { loops: [polygon(radialPoints(s.r, rl.angles, s.phase ?? 0))] } }));
 }

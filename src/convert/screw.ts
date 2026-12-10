@@ -105,15 +105,15 @@ export function planScrew(mesh: MeshData): PartPlan | null {
   if (!(dh >= Math.max(0.8, 0.2 * rOuter)) || !(rCore > 0.5)) return null;
 
   /** The whole screw as one loft through radial sections of the scan (no boolean needed). */
-  function radialPlan(follow: boolean): PartPlan | null {
-    const radial = radialLoftOf(mesh, { O, axis, x0, y0 }, zMin, zMax, Math.min(pitch / 24, length / 220), follow ? ((h.leftHand ? -1 : 1) * 2 * Math.PI) / pitch : 0);
+  function radialPlan(): PartPlan | null {
+    const radial = radialLoftOf(mesh, { O, axis, x0, y0 }, zMin, zMax, Math.min(pitch / 24, length / 220));
     if (!radial) return null;
     const first = radial.sections[0];
     const step: TreeStep = {
       op: "add",
       name: `Screw, loft through ${radial.sections.length} sections, pitch ${pitch.toFixed(2)} ${h.leftHand ? "left" : "right"} hand`,
       frame: radialFrame(radial, first.z),
-      sketch: polygonSketch(radialPoints(first.r, radial.angles, (radial.twist ?? 0) * first.z)),
+      sketch: polygonSketch(radialPoints(first.r, radial.angles, first.phase ?? 0)),
       feature: { type: "radialLoft", radial },
     };
     return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps: [step], meshVolume: Math.abs(vol / 6), countersinks: 0, notModelled: "The bore, if there is one, is not modelled." };
@@ -130,7 +130,7 @@ export function planScrew(mesh: MeshData): PartPlan | null {
   const f0 = env[0], delta = Math.max(0.1, 0.1 * dh);
   /** Blank cylinder minus a groove swept along a path of changing pitch. */
   function grooved(): PartPlan | null {
-    const lofted = radialPlan(!changing);
+    const lofted = radialPlan();
     if (lofted) return lofted;
     const valley = rCore + 0.3 * dh;
     const found: { a: number; b: number }[] = [];
@@ -297,5 +297,5 @@ export function planScrew(mesh: MeshData): PartPlan | null {
       feature: { type: "sweep", helix },
     },
   ];
-  return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps, meshVolume: Math.abs(vol / 6), countersinks: 0, fallback: radialPlan(true) ?? undefined };
+  return { type: "screw", axis: { origin: O, dir: axis, length }, teeth: 0, steps, meshVolume: Math.abs(vol / 6), countersinks: 0, fallback: radialPlan() ?? undefined };
 }

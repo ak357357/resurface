@@ -60,124 +60,72 @@ export function radiiAt(mesh: MeshData, f: AxisFrame, z: number, angles: number[
 
 
 /**
- * The angles the sections are taken at, and the lead of the flight they turn with. With the angles
- * turning with the flight, its flanks stay between the same angles in every section, so the loft
- * follows them along the helix. The angles are the corners of the outline in a few sections (an
- * outline simplified to 0.03 mm), joined to an even grid. The fitted pitch is a little off, so the
- * outline drifts against the angles: its shift from the first section is measured and fitted.
- */
-function flankAngles(mesh: MeshData, f: AxisFrame, zMin: number, zMax: number, twist0: number): { angles: number[]; twist: number } {
-  const BASE = 120, FINE = 1440, TWO = 2 * Math.PI;
-  const fine = Array.from({ length: FINE }, (_, i) => (TWO * i) / FINE);
-  const prof = (z: number, twist: number) => radiiAt(mesh, f, z, fine, twist * z);
-  const zs = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9].map((u) => zMin + (zMax - zMin) * u);
-  let twist = twist0;
-  const r0 = prof(zs[0], twist);
-  if (r0) {
-    // shift (in fine steps, parabolic) of each section's outline against the first one
-    const pts: { z: number; s: number }[] = [];
-    for (const z of zs.slice(1)) {
-      const r = prof(z, twist);
-      if (!r) continue;
-      const cost = (s: number) => {
-        let c = 0;
-        for (let i = 0; i < FINE; i += 2) c += Math.abs(r[(i + s + FINE) % FINE] - r0[i]);
-        return c;
-      };
-      let best = 0, bc = Infinity;
-      const cs = new Map<number, number>();
-      for (let s = -12; s <= 12; s++) {
-        const c = cost(s);
-        cs.set(s, c);
-        if (c < bc) (bc = c), (best = s);
-      }
-      const l = cs.get(best - 1), rr = cs.get(best + 1);
-      const sub = l !== undefined && rr !== undefined && l + rr - 2 * bc > 1e-9 ? (0.5 * (l - rr)) / (l + rr - 2 * bc) : 0;
-      pts.push({ z, s: best + sub });
-    }
-    if (pts.length >= 3) {
-      const all = [{ z: zs[0], s: 0 }, ...pts];
-      const mz = all.reduce((x, t) => x + t.z, 0) / all.length, ms = all.reduce((x, t) => x + t.s, 0) / all.length;
-      const slope = all.reduce((x, t) => x + (t.z - mz) * (t.s - ms), 0) / all.reduce((x, t) => x + (t.z - mz) ** 2, 0);
-      // a section read s steps late has its outline s·2π/FINE behind: the angles must follow it
-      twist += (slope * TWO) / FINE;
-    }
-  }
-  // corners of the outline: Douglas-Peucker on each section's outline, kept as angles
-  const corner = new Set<number>();
-  const tol = 0.03;
-  const simplify = (xy: [number, number][], lo: number, hi: number, keep: number[]) => {
-    let worst = 0, at = -1;
-    const [ax, ay] = xy[lo], [bx, by] = xy[hi % FINE];
-    const len = Math.hypot(bx - ax, by - ay) || 1;
-    for (let i = lo + 1; i < hi; i++) {
-      const d = Math.abs((xy[i % FINE][0] - ax) * (by - ay) - (xy[i % FINE][1] - ay) * (bx - ax)) / len;
-      if (d > worst) (worst = d), (at = i);
-    }
-    if (worst > tol && at > 0) {
-      simplify(xy, lo, at, keep);
-      keep.push(at % FINE);
-      simplify(xy, at, hi, keep);
-    }
-  };
-  for (const z of zs) {
-    const r = prof(z, twist);
-    if (!r) continue;
-    const xy = r.map((v, i): [number, number] => [v * Math.cos(fine[i]), v * Math.sin(fine[i])]);
-    const keep: number[] = [0];
-    // split the closed outline at the farthest-apart pair of samples
-    simplify(xy, 0, FINE / 2, keep);
-    keep.push(FINE / 2);
-    simplify(xy, FINE / 2, FINE, keep);
-    for (const k of keep) corner.add(k);
-  }
-  const ks = [...corner].sort((a, b) => a - b);
-  // a corner seen in several sections is one: merge those within 0.75 degrees; keep both sides of a jump
-  const picked: number[] = [];
-  for (const k of ks) if (!picked.length || k - picked[picked.length - 1] > 3) picked.push(k);
-  const extra = picked.flatMap((k) => [(k - 1 + FINE) % FINE, k, (k + 1) % FINE]).map((k) => fine[k]);
-  const base = Array.from({ length: BASE }, (_, i) => (TWO * i) / BASE);
-  const angles = [...base, ...extra].sort((a, b) => a - b).filter((a, i, all) => i === 0 || a - all[i - 1] > 1e-3);
-  // many corners make the loft very slow: an even grid is then what is left
-  return { angles: angles.length > 260 ? base : angles, twist };
-}
-
-/**
  * Sections along the axis: even steps of at most dz, with a pair of close sections where the core
- * jumps (a shoulder), so the loft keeps the step instead of a ramp.
+ * jumps (a shoulder), so the loft keeps the step instead of a ramp. The angles of each section are
+ * turned to follow the flight (found from how the outline of one section turns into the next, so
+ * a pitch that changes along the screw is followed too): then a point of the loft stays on the
+ * flank of the flight from section to section and the loft has no wiggles to smooth out.
  */
-export function radialLoftOf(mesh: MeshData, f: AxisFrame, zMin: number, zMax: number, dz: number, twist = 0): RadialLoft | null {
+export function radialLoftOf(mesh: MeshData, f: AxisFrame, zMin: number, zMax: number, dz: number, M = 300): RadialLoft | null {
+  const TWO = 2 * Math.PI, FINE = 720;
   const edge = Math.min(0.05, dz / 20);
   const n = Math.max(2, Math.ceil((zMax - zMin - 2 * edge) / dz));
   const zs = Array.from({ length: n + 1 }, (_, i) => zMin + edge + ((zMax - zMin - 2 * edge) * i) / n);
-  const { angles, twist: lead } = flankAngles(mesh, f, zMin, zMax, twist);
-  const at = new Map<number, number[] | null>();
-  const get = (z: number) => {
-    if (!at.has(z)) at.set(z, radiiAt(mesh, f, z, angles, lead * z));
-    return at.get(z)!;
+  const fine = Array.from({ length: FINE }, (_, i) => (TWO * i) / FINE);
+  const angles = Array.from({ length: M }, (_, i) => (TWO * i) / M);
+  const outline = new Map<number, number[] | null>();
+  const prof = (z: number) => {
+    if (!outline.has(z)) outline.set(z, radiiAt(mesh, f, z, fine, 0));
+    return outline.get(z)!;
+  };
+  // turn of the outline from section a to section b, in fine steps (parabolic), within a quarter turn
+  const shiftOf = (a: number[], b: number[]): number => {
+    const cost = (s: number) => {
+      let c = 0;
+      for (let i = 0; i < FINE; i += 2) c += Math.abs(b[(((i + s) % FINE) + FINE) % FINE] - a[i]);
+      return c;
+    };
+    let best = 0, bc = Infinity;
+    const cs = new Map<number, number>();
+    for (let s = -FINE / 4; s <= FINE / 4; s++) {
+      const c = cost(s);
+      cs.set(s, c);
+      if (c < bc) (bc = c), (best = s);
+    }
+    const l = cs.get(best - 1), r = cs.get(best + 1);
+    const sub = l !== undefined && r !== undefined && l + r - 2 * bc > 1e-9 ? (0.5 * (l - r)) / (l + r - 2 * bc) : 0;
+    return best + sub;
   };
   const low = (r: number[]) => Math.min(...r);
-  const out: { z: number; r: number[] }[] = [];
+  const list: { z: number; r: number[] }[] = [];
   for (let i = 0; i < zs.length; i++) {
-    const r = get(zs[i]);
+    const r = prof(zs[i]);
     if (!r) continue;
-    const prev = out[out.length - 1];
+    const prev = list[list.length - 1];
     if (prev && Math.abs(low(r) - low(prev.r)) > 1.2 * (zs[i] - prev.z)) {
       // a shoulder between prev.z and zs[i]: find it and put a section each side
       let a = prev.z, b = zs[i];
       const base = low(prev.r);
       for (let it = 0; it < 8; it++) {
-        const m = (a + b) / 2, rm = get(m);
+        const m = (a + b) / 2, rm = prof(m);
         if (rm && Math.abs(low(rm) - base) < Math.abs(low(r) - base) / 2) a = m;
         else b = m;
       }
       const e = Math.min(edge, (b - a) / 2, 0.02);
-      const ra = get(a - e > prev.z ? a - e : a), rb = get(b + e < zs[i] ? b + e : b);
-      if (ra) out.push({ z: a - e > prev.z ? a - e : a, r: ra });
-      if (rb) out.push({ z: b + e < zs[i] ? b + e : b, r: rb });
+      const za = a - e > prev.z ? a - e : a, zb = b + e < zs[i] ? b + e : b;
+      const ra = prof(za), rb = prof(zb);
+      if (ra) list.push({ z: za, r: ra });
+      if (rb) list.push({ z: zb, r: rb });
     }
-    out.push({ z: zs[i], r: r.map((v) => Math.max(v, 0.2)) });
+    list.push({ z: zs[i], r });
   }
-  if (out.length < 3) return null;
-  return { origin: f.O, axis: f.axis, xDir: f.x0, twist: lead, angles, sections: out.map((s) => ({ z: s.z, r: s.r.map((v) => Math.max(v, 0.2)) })) };
+  if (list.length < 3) return null;
+  // phase of each section: the turns between neighbours added up
+  const phase: number[] = [0];
+  for (let i = 1; i < list.length; i++) phase.push(phase[i - 1] + ((shiftOf(list[i - 1].r, list[i].r) * TWO) / FINE) * (list[i].z - list[i - 1].z > 0.5 * dz ? 1 : 0));
+  const sections = list.map((s, i) => {
+    const r = radiiAt(mesh, f, s.z, angles, phase[i]);
+    return { z: s.z, r: (r ?? s.r.slice(0, M)).map((v) => Math.max(v, 0.2)), phase: phase[i] };
+  });
+  return { origin: f.O, axis: f.axis, xDir: f.x0, angles, sections };
 }
