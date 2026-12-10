@@ -57,7 +57,7 @@ export async function autoTreeCommand(app: App): Promise<void> {
         if (s.feature.type === "sweep") {
           // the flight profile is swept along a helix curve made for it
           const hx = s.feature.helix;
-          const pathId = app.doc.add<Sketch3DEntity>({ id: newId("s3"), kind: "sketch3d", name: label(`Helix R${hx.radius.toFixed(2)} P${hx.pitch.toFixed(2)} T${hx.turns.toFixed(1)} ${hx.leftHand ? "LH" : "RH"}`), visible: true, curves: [{ points: helixPoints(hx), closed: false }], meshId: mesh.id, helix: true, step }).id;
+          const pathId = app.doc.add<Sketch3DEntity>({ id: newId("s3"), kind: "sketch3d", name: label(`Helix R${hx.radius.toFixed(2)} P${hx.pitch.toFixed(2)} T${hx.turns.toFixed(1)} ${hx.leftHand ? "LH" : "RH"}`), visible: true, curves: [{ points: s.feature.path ?? helixPoints(hx), closed: false }], meshId: mesh.id, helix: true, step }).id;
           feature = { type: "sweep", pathId, curve: 0, sketchId, diameter: 0 };
         } else
           feature =
@@ -88,6 +88,12 @@ export async function autoTreeCommand(app: App): Promise<void> {
       }
     });
 
+    for (const r of plan.references ?? []) {
+      app.doc.transact("Auto tree reference", () => {
+        if (r.curve) app.doc.add<Sketch3DEntity>({ id: newId("s3"), kind: "sketch3d", name: app.doc.uniqueName(`${++step}. ${r.name}`), visible: true, curves: [{ points: r.curve, closed: false }], meshId: mesh.id, helix: true, step });
+        else if (r.sketch && r.frame) app.doc.add<SketchEntity>({ id: newId("s"), kind: "sketch", name: app.doc.uniqueName(`${++step}. ${r.name}`), visible: true, frame: r.frame, sketch: r.sketch, sections: [], step });
+      });
+    }
     // chamfers go last: their edges only exist once the body is built
     let chamferFailed = false;
     for (const c of plan.chamfers ?? []) {
@@ -115,7 +121,7 @@ export async function autoTreeCommand(app: App): Promise<void> {
     }
     app.setActiveEntity(bodyId);
     const summary = `${TYPE_LABEL[plan.type]}${plan.teeth ? `, ${plan.teeth} teeth` : ""}: ${step} steps.`;
-    const notModelled = chamferFailed ? " A chamfer was found but could not be built." : plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
+    const notModelled = plan.notModelled ? ` ${plan.notModelled}` : chamferFailed ? " A chamfer was found but could not be built." : plan.countersinks ? ` ${plan.countersinks} countersink${plan.countersinks > 1 ? "s are" : " is"} not modelled.` : "";
     try {
       const k = await app.getKernel();
       const shape = await app.features.ensureShape(bodyId);

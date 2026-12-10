@@ -7,7 +7,7 @@
 import type { HelixParams } from "../cad/helix";
 import type { MeshData, Vec2, Vec3 } from "../core/types";
 import { add, cross, dot, normalize, scale, sub } from "../core/vec";
-import { detectHelix } from "../fit/helix";
+import { detectHelix, type DetectedHelix } from "../fit/helix";
 import { sectionMesh } from "../mesh/section";
 import { addLine, addPoint, createSketch, ensureOrigin, type Sketch } from "../sketch/model";
 import { simplifyPolyline } from "../sketch/simplify";
@@ -29,7 +29,7 @@ const median = (v: number[]): number => [...v].sort((a, b) => a - b)[Math.floor(
 
 /** A screw with a helical flight as core revolve + flight sweep, or null when the part is not one. */
 export function planScrew(mesh: MeshData): PartPlan | null {
-  let h;
+  let h: DetectedHelix;
   try {
     h = detectHelix(mesh);
   } catch {
@@ -102,17 +102,114 @@ export function planScrew(mesh: MeshData): PartPlan | null {
   // thread-sized relief (a bolt) is left to the revolve; a feeder flight stands well proud
   if (!(dh >= Math.max(0.8, 0.2 * rOuter)) || !(rCore > 0.5)) return null;
 
+  // a tooth stands on the core: a run over a chamfer, a cap or a bore edge is not part of the flight
+  const onCore = (a: number, b: number): boolean => {
+    for (let k = Math.max(0, a - 1); k <= Math.min(bins - 1, b + 1); k++) if (!(Math.abs(core[k] - rCore) < 0.2 * dh)) return false;
+    return true;
+  };
   // flight teeth in the first axial section
   const f0 = env[0], delta = Math.max(0.1, 0.1 * dh);
+  /** Blank cylinder minus a groove swept along a path of changing pitch. */
+  function grooved(): PartPlan | null {
+    const valley = rCore + 0.3 * dh;
+    const found: { a: number; b: number }[] = [];
+    for (let j = 1; j < bins - 1; j++) {
+      if (!(f0[j] < valley)) continue;
+      let b = j;
+      while (b + 1 < bins && f0[b + 1] < valley) b++;
+      let low = Infinity;
+      for (let k = j; k <= b; k++) low = Math.min(low, f0[k]);
+      if (j > 1 && b < bins - 2 && b - j >= 1 && low >= rCore - 0.15 * dh) found.push({ a: j, b });
+      j = b;
+    }
+    if (found.length < 3) return null;
+    const zg = found.map((g) => zMin + ((g.a + g.b + 1) / 2) * cell);
+    const gaps = zg.slice(1).map((z, i) => z - zg[i]);
+    const gm = median(gaps);
+    // one groove per turn: no turn missed or doubled
+    if (gaps.some((g) => g < 0.5 * gm || g > 1.6 * gm)) return null;
+    const n = zg.length;
+    const slope = zg.map((_, i) => (i === 0 ? gaps[0] : i === n - 1 ? gaps[n - 2] : gaps[i - 1] * gaps[i] > 0 ? (2 * gaps[i - 1] * gaps[i]) / (gaps[i - 1] + gaps[i]) : 0));
+    /** groove centre height after u turns from the first groove; straight beyond the ends */
+    const zOf = (u: number): number => {
+      if (u <= 0) return zg[0] + u * gaps[0];
+      if (u >= n - 1) return zg[n - 1] + (u - (n - 1)) * gaps[n - 2];
+      const i = Math.min(n - 2, Math.floor(u)), t = u - i;
+      return (2 * t ** 3 - 3 * t ** 2 + 1) * zg[i] + (t ** 3 - 2 * t ** 2 + t) * slope[i] + (-2 * t ** 3 + 3 * t ** 2) * zg[i + 1] + (t ** 3 - t ** 2) * slope[i + 1];
+    };
+    // Section of the groove, taken at the tightest turn: it must be narrower than the pitch there
+    // or neighbouring turns of the swept tool overlap, which the kernel cannot cut.
+    const tight = zg.reduce((best, _, i) => (Math.min(gaps[Math.min(i, n - 2)], gaps[Math.max(0, i - 1)]) < Math.min(gaps[Math.min(best, n - 2)], gaps[Math.max(0, best - 1)]) ? i : best), 0);
+    const ref = found[tight];
+    const zc = zMin + ((ref.a + ref.b + 1) / 2) * cell;
+    const half = 0.47 * Math.min(...gaps);
+    const tip = rOuter - 0.04 * dh;
+    let jL = ref.a, jR = ref.b;
+    while (jL > 1 && zc - zAt(jL - 1) < half && f0[jL] < tip) jL--;
+    while (jR < bins - 2 && zAt(jR + 1) - zc < half && f0[jR] < tip) jR++;
+    const floor: Vec2[] = [];
+    for (let j = jL; j <= jR; j++) floor.push([f0[j], zAt(j) - zc]);
+    const rTop = rOuter + 0.6;
+    const poly = [...simplifyPolyline(floor, Math.max(0.03, cell * 0.8)), [rTop, zAt(jR) - zc] as Vec2, [rTop, zAt(jL) - zc] as Vec2];
+    const rPath = rCore + 0.5 * dh;
+    const uS = -Math.ceil((zg[0] - zMin + 0.6 * gm) / gaps[0]), uE = n - 1 + Math.ceil((zMax + 0.6 * gm - zg[n - 1]) / gaps[n - 2]);
+    const path: Vec3[] = [];
+    const steps = Math.ceil((uE - uS) * 36);
+    for (let i = 0; i <= steps; i++) {
+      const u = uS + ((uE - uS) * i) / steps, a = A0 + sgn * 2 * Math.PI * u;
+      path.push(add(add(O, scale(axis, zOf(u))), add(scale(x0, rPath * Math.cos(a)), scale(y0, rPath * Math.sin(a)))));
+    }
+    const e0 = add(scale(x0, Math.cos(A0)), scale(y0, Math.sin(A0)));
+    const start = add(O, scale(axis, zOf(uS)));
+    const helix: HelixParams = { origin: start, axis, radius: rPath, pitch: (zg[n - 1] - zg[0]) / (n - 1), turns: uE - uS, leftHand: h.leftHand, xDir: e0 };
+    // the blank: the largest radius at each height
+    const outline: Vec2[] = [];
+    for (let j = 0; j < bins; j++) if (top[j] === top[j]) outline.push([top[j], zAt(j)]);
+    outline[0] = [outline[0][0], zMin];
+    outline[outline.length - 1] = [outline[outline.length - 1][0], zMax];
+    const blank = simplifyPolyline(outline, 0.08);
+    const pitchText = Math.abs(gaps[0] - gaps[n - 2]) > 0.06 * gm ? `pitch ${gaps[0].toFixed(2)} to ${gaps[n - 2].toFixed(2)}` : `pitch ${helix.pitch.toFixed(2)}`;
+    const blankStep: TreeStep = { op: "add", name: "Revolve blank", frame: { origin: O, xAxis: x0, yAxis: axis, zAxis: cross(x0, axis) }, sketch: polygonSketch([[0, zMin], ...blank, [0, zMax]]), feature: { type: "revolve", axisOrigin: O, axisDir: axis } };
+    const grooveFrame = { origin: start, xAxis: e0, yAxis: axis, zAxis: cross(e0, axis) };
+    const name = `Helical groove, ${pitchText}, ${h.leftHand ? "left" : "right"} hand`;
+    // The kernel does not cut a swept helical groove reliably (the cut comes back invalid, fails or
+    // takes minutes), so the blank is built and the groove is left as a path and a section for a
+    // Sweep Cut. A flight that is added, not cut, is built (see the tooth case below).
+    return {
+      type: "screw",
+      axis: { origin: O, dir: axis, length },
+      teeth: 0,
+      steps: [blankStep],
+      meshVolume: Math.abs(vol / 6),
+      countersinks: 0,
+      references: [{ name: `Groove path, ${pitchText}`, curve: path }, { name: "Groove section", frame: grooveFrame, sketch: polygonSketch(poly) }],
+      notModelled: `The ${changing ? "changing-pitch " : ""}groove (${name.replace("Helical groove, ", "")}) was not cut: its path and section are in the tree, use Sweep Cut with them.`,
+    };
+  }
+
   const runs: { a: number; b: number }[] = [];
   for (let j = 0; j < bins; j++) {
     if (!(f0[j] - core[j] > delta)) continue;
     let b = j;
     while (b + 1 < bins && f0[b + 1] - core[b + 1] > delta) b++;
-    if (j > 0 && b < bins - 1 && (b - j + 1) * cell <= 0.95 * pitch && b - j >= 2) runs.push({ a: j, b });
+    if (j > 0 && b < bins - 1 && (b - j + 1) * cell <= 0.95 * pitch && b - j >= 2 && onCore(j, b)) runs.push({ a: j, b });
     j = b;
   }
   if (runs.length < 2) return null;
+  const sgn = h.leftHand ? -1 : 1;
+  // which of the two keeps its width from turn to turn is the tool: a bar flight is one width
+  // whatever the pitch, a worm is cut by a tool of one width. With changing pitch the other one
+  // changes width, so it cannot be swept as a constant section.
+  const toothW = runs.map((r) => (r.b - r.a + 1) * cell);
+  const grooveW = runs.slice(1).map((r, i) => (r.a - runs[i].b - 1) * cell);
+  const cv = (v: number[]) => {
+    const m = v.reduce((a, b) => a + b, 0) / v.length;
+    return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length) / m;
+  };
+  const spans = runs.slice(1).map((r, i) => (r.a + r.b - runs[i].a - runs[i].b) / 2 * cell);
+  const changing = Math.max(...spans) > 1.08 * Math.min(...spans);
+  if (changing ? cv(grooveW) < cv(toothW) : median(toothW) > 0.6 * pitch) return grooved();
+  if (changing) return null;
   const centres = runs.map((r) => zMin + ((r.a + r.b + 1) / 2) * cell);
   const gaps = centres.slice(1).map((c, i) => c - centres[i]);
   // one start: neighbouring teeth are one pitch apart
@@ -130,7 +227,6 @@ export function planScrew(mesh: MeshData): PartPlan | null {
 
   // where the flight starts and ends: the lowest and highest tooth over all section angles. Each
   // tooth sits on the helix, so the lowest one is the start (to within half a section step).
-  const sgn = h.leftHand ? -1 : 1;
   const angleOf = (i: number) => A0 + (Math.PI * (i >> 1)) / PLANES + (i & 1 ? Math.PI : 0);
   let lowest: { z: number; angle: number } | null = null, highest: { z: number; angle: number } | null = null;
   env.forEach((f, i) => {
@@ -138,7 +234,7 @@ export function planScrew(mesh: MeshData): PartPlan | null {
       if (!(f[j] - core[j] > delta)) continue;
       let b = j;
       while (b + 1 < bins && f[b + 1] - core[b + 1] > delta) b++;
-      if (b < bins - 1 && b - j >= 2 && (b - j + 1) * cell <= 0.95 * pitch) {
+      if (b < bins - 1 && b - j >= 2 && (b - j + 1) * cell <= 0.95 * pitch && onCore(j, b)) {
         const z = zMin + ((j + b + 1) / 2) * cell, angle = angleOf(i);
         if (!lowest || z < lowest.z) lowest = { z, angle };
         if (!highest || z > highest.z) highest = { z, angle };

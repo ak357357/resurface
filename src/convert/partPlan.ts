@@ -35,7 +35,7 @@ export interface Pattern {
 
 export type SolidFeature = { type: "extrude"; distance: number; draftDeg?: number } | { type: "revolve"; axisOrigin: Vec3; axisDir: Vec3 };
 /** the sketch is swept along this helix (its start point is on the profile plane) */
-export type SweepFeature = { type: "sweep"; helix: HelixParams };
+export type SweepFeature = { type: "sweep"; helix: HelixParams; /** the path itself, when the pitch changes along it */ path?: Vec3[] };
 
 export interface TreeStep {
   op: "add" | "cut";
@@ -60,6 +60,10 @@ export interface PartPlan {
   countersinks: number;
   /** chamfers along the outer edge of the first or last face, applied after all other steps */
   chamfers?: EdgeChamfer[];
+  /** curves and sketches the tree gets without a feature built from them */
+  references?: { name: string; curve?: Vec3[]; frame?: Frame; sketch?: Sketch }[];
+  /** what the plan leaves out, for the message at the end */
+  notModelled?: string;
 }
 
 /** Countersunk mouths of the holes of a plan. Those on a turned axis are part of the revolve outline. */

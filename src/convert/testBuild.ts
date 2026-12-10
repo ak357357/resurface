@@ -12,7 +12,7 @@ export function build(k: OcctKernel, plan: PartPlan): ShapeId {
     const { profile } = extractProfiles(s.sketch);
     let tool =
       s.feature.type === "sweep"
-        ? k.sweep({ frame: s.frame, profile, path: { points: helixPoints(s.feature.helix) }, frenet: true })
+        ? k.sweep({ frame: s.frame, profile, path: { points: s.feature.path ?? helixPoints(s.feature.helix) }, frenet: true })
         : s.feature.type === "extrude"
         ? k.extrude({ frame: s.frame, profile, distance: s.feature.distance, draftDeg: s.feature.draftDeg })
         : k.revolve({ frame: s.frame, profile, axisOrigin: s.feature.axisOrigin, axisDir: s.feature.axisDir, angleDeg: 360 });
